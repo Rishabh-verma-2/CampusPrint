@@ -18,6 +18,10 @@ const LoginPage = lazy(() => import('./pages/public/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/public/RegisterPage'));
 const VendorLoginPage = lazy(() => import('./pages/public/VendorLoginPage'));
 const AdminLoginPage = lazy(() => import('./pages/public/AdminLoginPage'));
+const TermsPage = lazy(() => import('./pages/public/TermsPage'));
+const PrivacyPage = lazy(() => import('./pages/public/PrivacyPage'));
+const RefundPolicyPage = lazy(() => import('./pages/public/RefundPolicyPage'));
+const ContactPage = lazy(() => import('./pages/public/ContactPage'));
 
 // Student pages
 const StudentHome = lazy(() => import('./pages/student/HomePage'));
@@ -103,8 +107,12 @@ const RequireGuest: React.FC<{ children: React.ReactNode; forRole?: string }> = 
 const AppRoutes: React.FC = () => (
   <Suspense fallback={<LoadingScreen />}>
     <Routes>
-      {/* Landing Page */}
+      {/* Landing & Legal Pages */}
       <Route path="/" element={<LandingPage />} />
+      <Route path="/terms" element={<TermsPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/refund-policy" element={<RefundPolicyPage />} />
+      <Route path="/contact" element={<ContactPage />} />
 
       {/* Dedicated Print Route */}
       <Route
@@ -185,11 +193,15 @@ const App: React.FC = () => (
           <AppRoutes />
           <Toaster
             position="top-center"
+            closeButton
+            offset={{ top: 76 }}
+            mobileOffset={{ top: 76, left: 16, right: 16 }}
             toastOptions={{
               style: {
                 background: 'var(--surface-card)',
                 border: '1px solid var(--surface-border)',
                 color: 'var(--text-primary)',
+                boxShadow: '0 10px 25px -5px rgb(15 23 42 / 0.1), 0 4px 10px -6px rgb(15 23 42 / 0.08)',
               },
             }}
           />

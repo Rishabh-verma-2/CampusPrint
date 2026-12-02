@@ -53,9 +53,11 @@ export const getAdminDashboard = asyncHandler(async (req: AuthRequest, res: Resp
     PrintJob.countDocuments({ status: 'CANCELLED', createdAt: { $gte: today } }),
   ]);
 
-  // Real-time Revenue calculation (only successful collected/paid jobs)
+  const paidStatuses = ['PAID', 'QUEUED', 'ACCEPTED', 'PRINTING', 'READY', 'COLLECTED'];
+
+  // Real-time Revenue calculation (all paid/fulfilled jobs)
   const revenueAgg = await PrintJob.aggregate([
-    { $match: { status: 'COLLECTED', createdAt: { $gte: today } } },
+    { $match: { status: { $in: paidStatuses }, createdAt: { $gte: today } } },
     { $group: { _id: null, total: { $sum: '$pricing.total' }, platform: { $sum: '$pricing.platformFee' } } },
   ]);
 
@@ -75,7 +77,7 @@ export const getAdminDashboard = asyncHandler(async (req: AuthRequest, res: Resp
         orders: { $sum: 1 },
         revenue: {
           $sum: {
-            $cond: [{ $eq: ['$status', 'COLLECTED'] }, '$pricing.total', 0],
+            $cond: [{ $in: ['$status', paidStatuses] }, '$pricing.total', 0],
           },
         },
       },
@@ -163,19 +165,21 @@ export const getAdminDashboard = asyncHandler(async (req: AuthRequest, res: Resp
 export const getUniversities = asyncHandler(async (_req: AuthRequest, res: Response) => {
   const universities = await University.find().lean();
 
-  // Attach real metrics for each university
+  // Attach real metrics and campuses for each university
   const enriched = await Promise.all(
     universities.map(async (uni) => {
-      const [studentCount, vendorCount, orderCount] = await Promise.all([
+      const [studentCount, vendorCount, orderCount, campuses] = await Promise.all([
         User.countDocuments({ role: 'STUDENT', universityId: uni._id }),
         Vendor.countDocuments({ universityId: uni._id }),
         PrintJob.countDocuments({ universityId: uni._id }),
+        Campus.find({ universityId: uni._id }).lean(),
       ]);
       return {
         ...uni,
         studentCount,
         vendorCount,
         orderCount,
+        campuses,
       };
     })
   );
@@ -604,33 +608,115 @@ export const getAdminOrderById = asyncHandler(async (req: AuthRequest, res: Resp
   res.json({ success: true, data: { job } });
 });
 
-// ─── 6. Payments (Architecture Ready) ─────────────────────────────────────────
+// ─── 6. Payments ──────────────────────────────────────────────────────────────
 
 export const getAdminPayments = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { status, page = 1, limit = 20 } = req.query;
+  const { status, search, page = 1, limit = 20 } = req.query;
   const filter: Record<string, unknown> = {};
   if (status && status !== 'ALL') filter.status = status;
 
-  const [payments, total] = await Promise.all([
+  if (search && typeof search === 'string' && search.trim()) {
+    const q = search.trim();
+    const [matchingStudents, matchingJobs] = await Promise.all([
+      User.find({
+        role: 'STUDENT',
+        $or: [
+          { name: { $regex: q, $options: 'i' } },
+          { phone: { $regex: q, $options: 'i' } },
+          { enrollmentNumber: { $regex: q, $options: 'i' } },
+        ],
+      })
+        .select('_id')
+        .lean(),
+      PrintJob.find({ publicToken: { $regex: q, $options: 'i' } })
+        .select('_id')
+        .lean(),
+    ]);
+
+    filter.$or = [
+      { gatewayOrderId: { $regex: q, $options: 'i' } },
+      { gatewayPaymentId: { $regex: q, $options: 'i' } },
+      ...(matchingStudents.length > 0 ? [{ studentId: { $in: matchingStudents.map((s) => s._id) } }] : []),
+      ...(matchingJobs.length > 0 ? [{ printJobId: { $in: matchingJobs.map((j) => j._id) } }] : []),
+    ];
+  }
+
+  const [payments, total, summaryAgg] = await Promise.all([
     Payment.find(filter)
-      .populate('studentId', 'name email phone')
+      .populate('studentId', 'name email phone enrollmentNumber')
       .populate('printJobId', 'publicToken')
       .sort({ createdAt: -1 })
       .skip((Number(page) - 1) * Number(limit))
       .limit(Number(limit))
       .lean(),
     Payment.countDocuments(filter),
+    Payment.aggregate([
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          amount: { $sum: '$amount' },
+        },
+      },
+    ]),
   ]);
 
-  res.json({ success: true, data: { payments, total } });
+  const statusTotals = new Map(summaryAgg.map((item) => [item._id, item]));
+  const successStats = statusTotals.get('SUCCESS');
+
+  res.json({
+    success: true,
+    data: {
+      payments,
+      total,
+      summary: {
+        grossProcessed: successStats?.amount || 0,
+        successCount: successStats?.count || 0,
+        pendingCount: (statusTotals.get('PENDING')?.count || 0) + (statusTotals.get('CREATED')?.count || 0),
+        failedCount: (statusTotals.get('FAILED')?.count || 0) + (statusTotals.get('USER_DROPPED')?.count || 0),
+        refundedCount: (statusTotals.get('REFUNDED')?.count || 0) + (statusTotals.get('PARTIALLY_REFUNDED')?.count || 0),
+      },
+    },
+  });
 });
 
 // ─── 7. Complaints ────────────────────────────────────────────────────────────
 
 export const getComplaints = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const { status, page = 1, limit = 20 } = req.query;
+  const { status, search, page = 1, limit = 20 } = req.query;
   const filter: Record<string, unknown> = {};
   if (status && status !== 'ALL') filter.status = status;
+
+  if (search && typeof search === 'string' && search.trim()) {
+    const q = search.trim();
+    const [matchingStudents, matchingVendors, matchingOrders] = await Promise.all([
+      User.find({
+        role: 'STUDENT',
+        $or: [
+          { name: { $regex: q, $options: 'i' } },
+          { phone: { $regex: q, $options: 'i' } },
+          { enrollmentNumber: { $regex: q, $options: 'i' } },
+        ],
+      })
+        .select('_id')
+        .lean(),
+      Vendor.find({ shopName: { $regex: q, $options: 'i' } })
+        .select('_id')
+        .lean(),
+      PrintJob.find({ publicToken: { $regex: q, $options: 'i' } })
+        .select('_id')
+        .lean(),
+    ]);
+
+    filter.$or = [
+      { ticketId: { $regex: q, $options: 'i' } },
+      { category: { $regex: q, $options: 'i' } },
+      { description: { $regex: q, $options: 'i' } },
+      ...(matchingStudents.length > 0 ? [{ studentId: { $in: matchingStudents.map((s) => s._id) } }] : []),
+      ...(matchingVendors.length > 0 ? [{ vendorId: { $in: matchingVendors.map((v) => v._id) } }] : []),
+      ...(matchingOrders.length > 0 ? [{ orderId: { $in: matchingOrders.map((o) => o._id) } }] : []),
+    ];
+  }
 
   const [complaints, total] = await Promise.all([
     Complaint.find(filter)
@@ -655,7 +741,10 @@ export const updateComplaint = asyncHandler(async (req: AuthRequest, res: Respon
   if (adminNotes !== undefined) updateData.adminNotes = adminNotes;
   if (status === 'RESOLVED') updateData.resolvedAt = new Date();
 
-  const complaint = await Complaint.findByIdAndUpdate(req.params.id as string, updateData, { new: true });
+  const complaint = await Complaint.findByIdAndUpdate(req.params.id as string, updateData, { new: true })
+    .populate('studentId', 'name email phone enrollmentNumber')
+    .populate('vendorId', 'shopName')
+    .populate('orderId', 'publicToken');
   if (!complaint) throw createError('Complaint not found', 404, 'COMPLAINT_NOT_FOUND');
 
   await logAction(req.user!._id, 'UPDATE_COMPLAINT', 'Complaint', req.params.id as string, { status, adminNotes });
@@ -678,6 +767,8 @@ export const getAdminAnalytics = asyncHandler(async (req: AuthRequest, res: Resp
     from.setHours(0, 0, 0, 0);
   }
 
+  const paidStatuses = ['PAID', 'QUEUED', 'ACCEPTED', 'PRINTING', 'READY', 'COLLECTED'];
+
   const [
     totalJobs,
     printTypeAgg,
@@ -685,6 +776,7 @@ export const getAdminAnalytics = asyncHandler(async (req: AuthRequest, res: Resp
     pagesAgg,
     vendorPerformance,
     studentStats,
+    revenueAgg,
   ] = await Promise.all([
     PrintJob.countDocuments({ createdAt: { $gte: from } }),
     PrintJob.aggregate([
@@ -717,6 +809,17 @@ export const getAdminAnalytics = asyncHandler(async (req: AuthRequest, res: Resp
       { $match: { createdAt: { $gte: from } } },
       { $group: { _id: '$studentId', jobsCount: { $sum: 1 } } },
     ]),
+    PrintJob.aggregate([
+      { $match: { createdAt: { $gte: from }, status: { $in: paidStatuses } } },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: '$pricing.total' },
+          vendorEarnings: { $sum: '$pricing.vendorAmount' },
+          platformFees: { $sum: '$pricing.platformFee' },
+        },
+      },
+    ]),
   ]);
 
   const totalPages = pagesAgg[0]?.totalPages || 0;
@@ -730,6 +833,7 @@ export const getAdminAnalytics = asyncHandler(async (req: AuthRequest, res: Resp
 
   const feeDoc = await Settings.findOne({ key: { $in: ['platformFee', 'PLATFORM_FEE'] } }).lean();
   const platformFee = feeDoc?.value !== undefined ? Number(feeDoc.value) : 2;
+  const revStats = revenueAgg[0];
 
   res.json({
     success: true,
@@ -751,10 +855,9 @@ export const getAdminAnalytics = asyncHandler(async (req: AuthRequest, res: Resp
       },
       statusDistribution: statusAgg,
       revenue: {
-        totalRevenue: 0,
-        vendorEarnings: 0,
-        platformFees: totalJobs * platformFee,
-        note: 'Payments disabled currently',
+        totalRevenue: revStats?.totalRevenue || 0,
+        vendorEarnings: revStats?.vendorEarnings || 0,
+        platformFees: revStats?.platformFees || 0,
       },
     },
   });

@@ -43,6 +43,7 @@ const socketManager_1 = require("../sockets/socketManager");
 const NotificationService_1 = require("../services/NotificationService");
 const CashfreeService_1 = require("../services/CashfreeService");
 const env_1 = require("../config/env");
+const origins_1 = require("../utils/origins");
 const uuid_1 = require("uuid");
 // ─── Create Payment Order ──────────────────────────────────────────────────────
 // POST /api/payments/create-order
@@ -69,14 +70,23 @@ exports.createPaymentOrder = (0, errorHandler_1.asyncHandler)(async (req, res) =
     if (!amount || amount <= 0) {
         throw (0, errorHandler_1.createError)('Invalid payment amount', 400, 'INVALID_AMOUNT');
     }
-    // 5. Duplicate payment protection: check for existing payment
+    // 5. Build dynamic Cashfree return & webhook URLs from the requesting host
+    // NOTE: Cashfree strictly requires {order_id} placeholder in return_url!
+    const frontendOrigin = (0, origins_1.resolveFrontendOrigin)(req);
+    const backendOrigin = (0, origins_1.resolveBackendOrigin)(req);
+    const returnUrl = `${frontendOrigin}/payment/return?order_id={order_id}`;
+    const notifyUrl = `${backendOrigin}/api/payments/webhook`;
+    // 6. Duplicate payment protection: check for existing payment
     const existingPayment = await Payment_1.Payment.findOne({ printJobId: job._id });
     if (existingPayment) {
         if (existingPayment.status === 'SUCCESS') {
             throw (0, errorHandler_1.createError)('Payment already completed for this job', 400, 'ALREADY_PAID');
         }
-        // If not forcing fresh order, try reusing existing session
-        if (!forceNew && (existingPayment.status === 'PENDING' || existingPayment.status === 'CREATED')) {
+        const sameReturnUrl = existingPayment.metadata?.returnUrl === returnUrl;
+        // Reuse session only if not forcing fresh order and returnUrl matches current host
+        if (!forceNew &&
+            sameReturnUrl &&
+            (existingPayment.status === 'PENDING' || existingPayment.status === 'CREATED')) {
             const ageMs = Date.now() - existingPayment.createdAt.getTime();
             if (ageMs < 15 * 60 * 1000) {
                 console.log(`[Payment] Attempting reuse of session for job ${printJobId}`);
@@ -103,11 +113,11 @@ exports.createPaymentOrder = (0, errorHandler_1.asyncHandler)(async (req, res) =
                 }
             }
         }
-        // Expired, failed, or force-refreshed payment — cancel it and create fresh
+        // Expired, mismatched returnUrl, failed, or force-refreshed payment — cancel and create fresh
         existingPayment.status = 'CANCELLED';
         await existingPayment.save();
     }
-    // 6. Get student details for Cashfree customer object
+    // 7. Get student details for Cashfree customer object
     const student = await User_1.User.findById(req.user._id);
     await StudentProfile_1.StudentProfile.findOne({ userId: req.user._id });
     const rawPhone = student?.phone ? student.phone.replace(/\D/g, '').slice(-10) : '';
@@ -115,16 +125,12 @@ exports.createPaymentOrder = (0, errorHandler_1.asyncHandler)(async (req, res) =
     const customerEmail = student?.email || `student_${req.user._id.slice(-6)}@campusprint.app`;
     const customerName = student?.name || 'Student';
     const customerId = `CP_STU_${req.user._id.slice(-8)}`;
-    // 7. Generate a unique Cashfree order ID
+    // 8. Generate a unique Cashfree order ID
     // Format: CP_<jobToken>_<8charUUID> (safe for Cashfree: alphanumeric + underscore)
     const shortToken = job.publicToken.replace(/[^A-Z0-9]/g, '').slice(0, 8);
     const uniqueSuffix = (0, uuid_1.v4)().replace(/-/g, '').slice(0, 8).toUpperCase();
     const cfOrderId = `CP_${shortToken}_${uniqueSuffix}`;
-    // 8. Build Cashfree order URLs
-    // NOTE: Cashfree strictly requires {order_id} placeholder in return_url!
-    const returnUrl = `${env_1.env.FRONTEND_URL}/payment/return?order_id={order_id}`;
-    const notifyUrl = `${env_1.env.BACKEND_URL}/api/payments/webhook`;
-    console.log(`[Payment] Initiating payment for job ${printJobId} | Amount: ₹${amount} | CashfreeOrderId: ${cfOrderId}`);
+    console.log(`[Payment] Initiating payment for job ${printJobId} | Amount: ₹${amount} | CashfreeOrderId: ${cfOrderId} | Return: ${returnUrl}`);
     // 9. Create order in Cashfree
     // NOTE: Do not restrict payment_methods to 'upi' only — in sandbox accounts, strict
     // filtering crashes Cashfree checkout if direct-UPI isn't provisioned.
@@ -163,6 +169,7 @@ exports.createPaymentOrder = (0, errorHandler_1.asyncHandler)(async (req, res) =
         amount,
         currency: 'INR',
         status: 'CREATED',
+        metadata: { returnUrl },
     });
     // 11. Link payment to job
     job.paymentId = payment._id;

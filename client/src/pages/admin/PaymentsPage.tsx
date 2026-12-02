@@ -4,29 +4,35 @@ import {
   CreditCard,
   RefreshCw,
   Search,
-  AlertCircle,
   ShieldCheck,
-  Building2,
-  Lock,
-  Clock,
-  ArrowUpRight,
   Receipt,
-  FileCheck,
 } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { Spinner } from '../../components/ui';
+import { AdminErrorState } from '../../components/admin/AdminErrorState';
 
 interface PaymentItem {
   _id: string;
-  orderId?: { publicToken: string };
-  studentId?: { name: string; email: string; phone: string };
+  printJobId?: { _id: string; publicToken: string };
+  studentId?: { name: string; email: string; phone: string; enrollmentNumber?: string };
   amount: number;
   currency: string;
+  gateway?: string;
   paymentMethod?: string;
-  gatewayTransactionId?: string;
-  status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'REFUNDED';
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
+  status: string;
   createdAt: string;
 }
+
+const statusFilters = ['ALL', 'SUCCESS', 'PENDING', 'FAILED', 'REFUNDED'];
+
+const statusStyle = (status: string) => {
+  if (status === 'SUCCESS') return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+  if (status === 'PENDING' || status === 'CREATED') return 'bg-amber-50 text-amber-700 border border-amber-200';
+  if (status === 'REFUNDED' || status === 'PARTIALLY_REFUNDED') return 'bg-blue-50 text-blue-700 border border-blue-200';
+  return 'bg-rose-50 text-rose-700 border border-rose-200';
+};
 
 const PaymentsPage: React.FC = () => {
   const [search, setSearch] = useState('');
@@ -37,12 +43,14 @@ const PaymentsPage: React.FC = () => {
     isLoading,
     isRefetching,
     refetch,
+    error,
   } = useQuery({
     queryKey: ['adminPayments', search, statusFilter],
     queryFn: () =>
       adminApi
         .getPayments({
           status: statusFilter !== 'ALL' ? statusFilter : undefined,
+          search: search.trim() || undefined,
         })
         .then((r) => r.data.data),
   });
@@ -54,22 +62,29 @@ const PaymentsPage: React.FC = () => {
 
   const payments: PaymentItem[] = data?.payments || [];
   const total = data?.total ?? payments.length;
-  const platformFee = settingsData?.settings?.platformFee ?? 1;
+  const summary = data?.summary || {
+    grossProcessed: 0,
+    successCount: 0,
+    pendingCount: 0,
+    failedCount: 0,
+    refundedCount: 0,
+  };
+  const platformFee = settingsData?.settings?.platformFee ?? 2;
 
   return (
     <div className="space-y-6 text-left animate-fade-in">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 mb-2">
-            <Lock size={12} />
-            <span>Gateway Inactive • Pre-Activation Mode</span>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-2">
+            <ShieldCheck size={12} />
+            <span>Cashfree Payment Gateway Active</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            Payments & Transactions
+            Payments &amp; Transactions
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            CampusPrint financial ledger, UPI collections, and platform convenience fee accounting
+            CampusPrint financial ledger, UPI/card collections, and platform convenience fee accounting
           </p>
         </div>
 
@@ -84,28 +99,6 @@ const PaymentsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Integration Notice Banner */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-            <CreditCard size={20} />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Payment Gateway Setup Pending Activation
-            </h3>
-            <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-              Online payments (Cashfree PG / UPI) are currently disabled for this phase of the Parul University deployment.
-              Print orders are queued directly at campus stores with cash / on-counter collection. Once merchant credentials are provided, automatic payments and ledger disbursements will activate here.
-            </p>
-          </div>
-        </div>
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 shadow-2xs shrink-0">
-          <span className="w-2 h-2 rounded-full bg-amber-500" />
-          <span>Gateway Status: Offline</span>
-        </div>
-      </div>
-
       {/* Metrics Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
@@ -113,37 +106,49 @@ const PaymentsPage: React.FC = () => {
             Total Transactions
           </p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{total}</p>
-          <span className="text-[11px] text-slate-400">Processed through gateway</span>
+          <span className="text-[11px] text-slate-400">Matching current filter</span>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
           <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-            Gross Processed
+            Gross Collected
           </p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">₹0.00</p>
-          <span className="text-[11px] text-slate-400">Total volume</span>
+          <p className="text-2xl font-bold text-emerald-600 mt-1 font-mono">
+            ₹{Number(summary.grossProcessed || 0).toFixed(2)}
+          </p>
+          <span className="text-[11px] text-slate-400">
+            {summary.successCount} successful payments
+          </span>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
           <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-            Platform Convenience Fee
+            Convenience Fee
           </p>
-          <p className="text-2xl font-bold text-blue-600 mt-1">₹{Number(platformFee).toFixed(2)} / order</p>
-          <span className="text-[11px] text-slate-400">Configured baseline fee</span>
+          <p className="text-2xl font-bold text-blue-600 mt-1 font-mono">
+            ₹{Number(platformFee).toFixed(2)}
+          </p>
+          <span className="text-[11px] text-slate-400">Per print order</span>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
           <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-            Disbursement Mode
+            Gateway Breakdown
           </p>
-          <p className="text-sm font-bold text-slate-900 mt-1">Direct Counter / Offline</p>
-          <span className="text-[11px] text-slate-400">Vendor settles in-store</span>
+          <div className="flex items-center gap-2 mt-1.5 text-xs font-semibold">
+            <span className="text-amber-600">{summary.pendingCount} pending</span>
+            <span className="text-slate-300">•</span>
+            <span className="text-rose-600">{summary.failedCount} failed</span>
+          </div>
+          <span className="text-[11px] text-slate-400 flex items-center gap-1 mt-1">
+            <CreditCard size={11} /> Cashfree PG
+          </span>
         </div>
       </div>
 
       {/* Filter / Search */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="relative w-full md:w-80">
           <input
             type="text"
-            placeholder="Search by transaction ID, student, order..."
+            placeholder="Search by order ID, token, or student..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-slate-400"
@@ -151,8 +156,8 @@ const PaymentsPage: React.FC = () => {
           <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
         </div>
 
-        <div className="flex gap-2">
-          {['ALL', 'SUCCESS', 'PENDING', 'FAILED', 'REFUNDED'].map((st) => (
+        <div className="flex flex-wrap gap-1.5 w-full md:w-auto">
+          {statusFilters.map((st) => (
             <button
               key={st}
               type="button"
@@ -169,77 +174,130 @@ const PaymentsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Ledger Table */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 flex flex-col items-center justify-center gap-3">
-            <Spinner />
-            <p className="text-xs text-slate-500">Loading payment ledger...</p>
-          </div>
-        ) : payments.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
-              <Receipt size={20} />
+      {/* Ledger List / Table */}
+      {error ? (
+        <AdminErrorState title="Unable to load payments" onRetry={() => refetch()} />
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+          {isLoading ? (
+            <div className="p-12 flex flex-col items-center justify-center gap-3">
+              <Spinner />
+              <p className="text-xs text-slate-500">Loading payment ledger...</p>
             </div>
-            <h3 className="text-sm font-semibold text-slate-900">No Payment Records</h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 leading-relaxed">
-              Online payment gateway is not enabled yet for Parul University. All student print jobs currently bypass online payment collection and are settled directly at the campus print store counters.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                  <th className="py-3 px-4">Transaction ID</th>
-                  <th className="py-3 px-4">Order Token</th>
-                  <th className="py-3 px-4">Student</th>
-                  <th className="py-3 px-4">Amount</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4">Timestamp</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
+          ) : payments.length === 0 ? (
+            <div className="p-12 text-center">
+              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
+                <Receipt size={20} />
+              </div>
+              <h3 className="text-sm font-semibold text-slate-900">No Payment Records</h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 leading-relaxed">
+                {search || statusFilter !== 'ALL'
+                  ? 'No transactions match your current search or status filter.'
+                  : 'Online payment transactions from Cashfree will appear here as students place orders.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-slate-100">
                 {payments.map((p) => (
-                  <tr key={p._id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                      {p.gatewayTransactionId || p._id}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-medium text-blue-700">
-                      {p.orderId?.publicToken || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{p.studentId?.name || 'Student'}</td>
-                    <td className="py-3 px-4 font-bold text-slate-900">
-                      ₹{p.amount.toFixed(2)}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                          p.status === 'SUCCESS'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : p.status === 'PENDING'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-rose-50 text-rose-700 border border-rose-200'
-                        }`}
-                      >
+                  <div key={p._id} className="p-4 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-slate-900 truncate">
+                        {p.gatewayPaymentId || p.gatewayOrderId || p._id}
+                      </span>
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusStyle(p.status)}`}>
                         {p.status}
                       </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-500 text-[11px]">
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-800 truncate">
+                          {p.studentId?.name || 'Student'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Token: <span className="font-mono font-semibold text-blue-700">{p.printJobId?.publicToken || '—'}</span>
+                          {p.paymentMethod ? ` • ${p.paymentMethod.toUpperCase()}` : ''}
+                        </div>
+                      </div>
+                      <span className="font-bold font-mono text-slate-900 flex-shrink-0">
+                        ₹{Number(p.amount || 0).toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
                       {new Date(p.createdAt).toLocaleString('en-IN', {
                         day: 'numeric',
                         month: 'short',
                         hour: '2-digit',
                         minute: '2-digit',
                       })}
-                    </td>
-                  </tr>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                      <th className="py-3 px-4">Transaction / Gateway Order ID</th>
+                      <th className="py-3 px-4">Order Token</th>
+                      <th className="py-3 px-4">Student</th>
+                      <th className="py-3 px-4">Method</th>
+                      <th className="py-3 px-4">Amount</th>
+                      <th className="py-3 px-4 text-center">Status</th>
+                      <th className="py-3 px-4">Timestamp</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {payments.map((p) => (
+                      <tr key={p._id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-mono font-semibold text-slate-900">
+                          <div>{p.gatewayPaymentId || p.gatewayOrderId || p._id}</div>
+                          {p.gatewayPaymentId && p.gatewayOrderId && (
+                            <div className="text-[10px] font-normal text-slate-400">
+                              {p.gatewayOrderId}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono font-medium text-blue-700">
+                          {p.printJobId?.publicToken || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-slate-700">
+                          <div className="font-medium text-slate-900">{p.studentId?.name || 'Student'}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {p.studentId?.enrollmentNumber || p.studentId?.phone || ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 uppercase text-[11px]">
+                          {p.paymentMethod || p.gateway || 'CASHFREE'}
+                        </td>
+                        <td className="py-3 px-4 font-bold font-mono text-slate-900">
+                          ₹{Number(p.amount || 0).toFixed(2)}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${statusStyle(p.status)}`}>
+                            {p.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 text-[11px]">
+                          {new Date(p.createdAt).toLocaleString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 };

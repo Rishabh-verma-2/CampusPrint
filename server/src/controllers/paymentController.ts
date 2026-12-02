@@ -9,6 +9,7 @@ import { getIO } from '../sockets/socketManager';
 import { NotificationService } from '../services/NotificationService';
 import { CashfreeService } from '../services/CashfreeService';
 import { env } from '../config/env';
+import { resolveFrontendOrigin, resolveBackendOrigin } from '../utils/origins';
 import { v4 as uuidv4 } from 'uuid';
 
 // ─── Create Payment Order ──────────────────────────────────────────────────────
@@ -45,14 +46,26 @@ export const createPaymentOrder = asyncHandler(async (req: AuthRequest, res: Res
     throw createError('Invalid payment amount', 400, 'INVALID_AMOUNT');
   }
 
-  // 5. Duplicate payment protection: check for existing payment
+  // 5. Build dynamic Cashfree return & webhook URLs from the requesting host
+  // NOTE: Cashfree strictly requires {order_id} placeholder in return_url!
+  const frontendOrigin = resolveFrontendOrigin(req);
+  const backendOrigin = resolveBackendOrigin(req);
+  const returnUrl = `${frontendOrigin}/payment/return?order_id={order_id}`;
+  const notifyUrl = `${backendOrigin}/api/payments/webhook`;
+
+  // 6. Duplicate payment protection: check for existing payment
   const existingPayment = await Payment.findOne({ printJobId: job._id });
   if (existingPayment) {
     if (existingPayment.status === 'SUCCESS') {
       throw createError('Payment already completed for this job', 400, 'ALREADY_PAID');
     }
-    // If not forcing fresh order, try reusing existing session
-    if (!forceNew && (existingPayment.status === 'PENDING' || existingPayment.status === 'CREATED')) {
+    const sameReturnUrl = existingPayment.metadata?.returnUrl === returnUrl;
+    // Reuse session only if not forcing fresh order and returnUrl matches current host
+    if (
+      !forceNew &&
+      sameReturnUrl &&
+      (existingPayment.status === 'PENDING' || existingPayment.status === 'CREATED')
+    ) {
       const ageMs = Date.now() - existingPayment.createdAt.getTime();
       if (ageMs < 15 * 60 * 1000) {
         console.log(`[Payment] Attempting reuse of session for job ${printJobId}`);
@@ -78,12 +91,12 @@ export const createPaymentOrder = asyncHandler(async (req: AuthRequest, res: Res
         }
       }
     }
-    // Expired, failed, or force-refreshed payment — cancel it and create fresh
+    // Expired, mismatched returnUrl, failed, or force-refreshed payment — cancel and create fresh
     existingPayment.status = 'CANCELLED';
     await existingPayment.save();
   }
 
-  // 6. Get student details for Cashfree customer object
+  // 7. Get student details for Cashfree customer object
   const student = await User.findById(req.user!._id);
   await StudentProfile.findOne({ userId: req.user!._id });
 
@@ -93,18 +106,13 @@ export const createPaymentOrder = asyncHandler(async (req: AuthRequest, res: Res
   const customerName = student?.name || 'Student';
   const customerId = `CP_STU_${req.user!._id.slice(-8)}`;
 
-  // 7. Generate a unique Cashfree order ID
+  // 8. Generate a unique Cashfree order ID
   // Format: CP_<jobToken>_<8charUUID> (safe for Cashfree: alphanumeric + underscore)
   const shortToken = job.publicToken.replace(/[^A-Z0-9]/g, '').slice(0, 8);
   const uniqueSuffix = uuidv4().replace(/-/g, '').slice(0, 8).toUpperCase();
   const cfOrderId = `CP_${shortToken}_${uniqueSuffix}`;
 
-  // 8. Build Cashfree order URLs
-  // NOTE: Cashfree strictly requires {order_id} placeholder in return_url!
-  const returnUrl = `${env.FRONTEND_URL}/payment/return?order_id={order_id}`;
-  const notifyUrl = `${env.BACKEND_URL}/api/payments/webhook`;
-
-  console.log(`[Payment] Initiating payment for job ${printJobId} | Amount: ₹${amount} | CashfreeOrderId: ${cfOrderId}`);
+  console.log(`[Payment] Initiating payment for job ${printJobId} | Amount: ₹${amount} | CashfreeOrderId: ${cfOrderId} | Return: ${returnUrl}`);
 
   // 9. Create order in Cashfree
   // NOTE: Do not restrict payment_methods to 'upi' only — in sandbox accounts, strict
@@ -148,6 +156,7 @@ export const createPaymentOrder = asyncHandler(async (req: AuthRequest, res: Res
     amount,
     currency: 'INR',
     status: 'CREATED',
+    metadata: { returnUrl },
   });
 
   // 11. Link payment to job

@@ -35,7 +35,11 @@ export const paymentApi = {
   createOrder: (printJobId: string, forceNew = false) =>
     apiClient.post<{ success: boolean; data: CreateOrderResponse }>(
       '/payments/create-order',
-      { printJobId, forceNew }
+      {
+        printJobId,
+        forceNew,
+        returnOrigin: typeof window !== 'undefined' ? window.location.origin : undefined,
+      }
     ),
 
   simulateSuccess: (printJobId: string) =>

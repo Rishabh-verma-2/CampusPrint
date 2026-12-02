@@ -41,11 +41,11 @@ export const adminApi = {
   getOrderById: (id: string) => apiClient.get(`/admin/orders/${id}`),
 
   // Payments
-  getPayments: (params?: { status?: string; page?: number; limit?: number }) =>
+  getPayments: (params?: { status?: string; search?: string; page?: number; limit?: number }) =>
     apiClient.get('/admin/payments', { params }),
 
   // Complaints
-  getComplaints: (params?: { status?: string; page?: number; limit?: number }) =>
+  getComplaints: (params?: { status?: string; search?: string; page?: number; limit?: number }) =>
     apiClient.get('/admin/complaints', { params }),
   updateComplaint: (id: string, data: Record<string, unknown>) =>
     apiClient.patch(`/admin/complaints/${id}`, data),

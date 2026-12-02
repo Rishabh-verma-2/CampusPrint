@@ -3,37 +3,32 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Store,
   Search,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
   RefreshCw,
   Eye,
   Power,
-  Phone,
-  MapPin,
-  Clock,
   X,
   Plus,
-  Mail,
-  Sliders,
   Copy,
   Check,
   EyeOff,
-  ExternalLink,
-  Lock,
   Key,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminApi } from '../../api/adminApi';
 import { AvailabilityBadge, Skeleton, Spinner } from '../../components/ui';
+import { AdminErrorState } from '../../components/admin/AdminErrorState';
 
 const VendorsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedVendor, setSelectedVendor] = useState<any | null>(null);
+  const [confirmToggle, setConfirmToggle] = useState<{
+    id: string;
+    shopName: string;
+    newStatus: 'ACTIVE' | 'SUSPENDED';
+  } | null>(null);
 
-  // Add Vendor Modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newVendorData, setNewVendorData] = useState({
     shopName: '',
@@ -49,7 +44,6 @@ const VendorsPage: React.FC = () => {
     closeTime: '20:00',
   });
 
-  // Generated Vendor Credentials Modal
   const [createdCredentials, setCreatedCredentials] = useState<{
     shopName: string;
     ownerName: string;
@@ -102,11 +96,12 @@ const VendorsPage: React.FC = () => {
       toast.success(
         variables.status === 'ACTIVE'
           ? 'Vendor store activated successfully'
-          : 'Vendor store deactivated / suspended'
+          : 'Vendor store suspended'
       );
       if (selectedVendor && selectedVendor._id === variables.id) {
         setSelectedVendor((prev: any) => ({ ...prev, status: variables.status }));
       }
+      setConfirmToggle(null);
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.message || 'Failed to update vendor status');
@@ -114,12 +109,12 @@ const VendorsPage: React.FC = () => {
   });
 
   const createVendorMutation = useMutation({
-    mutationFn: (data: Record<string, unknown>) => adminApi.createVendor(data),
+    mutationFn: (payload: Record<string, unknown>) => adminApi.createVendor(payload),
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['adminVendors'] });
       queryClient.invalidateQueries({ queryKey: ['adminDashboard'] });
       queryClient.invalidateQueries({ queryKey: ['activeVendors'] });
-      
+
       const creds = res.data?.data?.credentials;
       const vendor = res.data?.data?.vendor;
       if (creds) {
@@ -183,11 +178,11 @@ const VendorsPage: React.FC = () => {
             Vendor Management
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Manage campus print shops, verification status, and availability
+            Manage campus print shops, verification status, and credentials
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
             onClick={() => refetch()}
@@ -222,8 +217,7 @@ const VendorsPage: React.FC = () => {
           <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
         </div>
 
-        {/* Status Pills */}
-        <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
           {['ALL', 'ACTIVE', 'SUSPENDED', 'PENDING'].map((st) => (
             <button
               key={st}
@@ -241,97 +235,63 @@ const VendorsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Vendors Table Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
-        <div className="flex items-center justify-between pb-4 mb-2 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-slate-900">
-            Registered Print Shops ({total})
-          </h2>
-        </div>
+      {/* Vendors List / Table */}
+      {error ? (
+        <AdminErrorState title="Unable to load vendors" onRetry={() => refetch()} />
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-4 mb-2 border-b border-slate-100">
+            <h2 className="text-sm font-bold text-slate-900">
+              Registered Print Shops ({total})
+            </h2>
+          </div>
 
-        {isLoading ? (
-          <div className="space-y-3 py-4">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="p-4 border border-slate-100 rounded-xl space-y-2">
-                <Skeleton className="h-4 w-48" />
-                <Skeleton className="h-3 w-32" />
+          {isLoading ? (
+            <div className="space-y-3 py-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="p-4 border border-slate-100 rounded-xl space-y-2">
+                  <Skeleton className="h-4 w-48" />
+                  <Skeleton className="h-3 w-32" />
+                </div>
+              ))}
+            </div>
+          ) : vendors.length === 0 ? (
+            <div className="p-8 sm:p-10 rounded-xl border border-slate-100 bg-slate-50/50 text-center space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-500 flex items-center justify-center mx-auto">
+                <Store size={20} />
               </div>
-            ))}
-          </div>
-        ) : vendors.length === 0 ? (
-          <div className="p-8 sm:p-10 rounded-xl border border-slate-100 bg-slate-50/50 text-center space-y-2">
-            <div className="w-10 h-10 rounded-xl bg-slate-200 text-slate-500 flex items-center justify-center mx-auto">
-              <Store size={20} />
+              <div className="text-sm font-bold text-slate-800">No vendors found</div>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                {statusFilter !== 'ALL' || search
+                  ? 'No vendors match your current search or status filter.'
+                  : 'No campus print shops have been created yet. Click below to generate one.'}
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-xs"
+                >
+                  <Plus size={14} />
+                  <span>Generate Campus Vendor Store</span>
+                </button>
+              </div>
             </div>
-            <div className="text-sm font-bold text-slate-800">No vendors registered yet</div>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              {statusFilter !== 'ALL' || search
-                ? 'No vendors match your current search or status filter.'
-                : 'No campus print shops have been created in the system yet. Click below to generate one.'}
-            </p>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(true)}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shadow-xs"
-              >
-                <Plus size={14} />
-                <span>Generate Campus Vendor Store</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/60 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                  <th className="py-3 px-3">Vendor / Shop</th>
-                  <th className="py-3 px-3">Owner</th>
-                  <th className="py-3 px-3">Contact</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3">Orders</th>
-                  <th className="py-3 px-3">Revenue</th>
-                  <th className="py-3 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
+          ) : (
+            <>
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-slate-100">
                 {vendors.map((vendor: any) => {
                   const isActive = vendor.status === 'ACTIVE';
-
                   return (
-                    <tr
-                      key={vendor._id}
-                      className="hover:bg-slate-50/80 transition-colors"
-                    >
-                      <td className="py-3.5 px-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 font-bold flex items-center justify-center text-xs shrink-0 border border-blue-100">
-                            <Store size={15} />
-                          </div>
-                          <div>
-                            <div className="font-bold text-slate-900 leading-tight">
-                              {vendor.shopName}
-                            </div>
-                            <div className="text-[11px] text-slate-500 truncate max-w-xs mt-0.5">
-                              {vendor.address}
-                            </div>
-                          </div>
+                    <div key={vendor._id} className="py-4 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{vendor.shopName}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{vendor.address}</div>
                         </div>
-                      </td>
-
-                      <td className="py-3.5 px-3">
-                        <div className="font-medium text-slate-700">{vendor.ownerName}</div>
-                      </td>
-
-                      <td className="py-3.5 px-3">
-                        <div className="font-mono text-slate-600 text-[11px]">
-                          {vendor.phone}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-3">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 ${
                             isActive
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-rose-50 text-rose-700 border border-rose-200'
@@ -339,72 +299,219 @@ const VendorsPage: React.FC = () => {
                         >
                           {vendor.status}
                         </span>
-                      </td>
+                      </div>
 
-                      <td className="py-3.5 px-3 font-semibold text-slate-800">
-                        {vendor.ordersCount ?? 0}
-                      </td>
+                      <div className="flex items-center justify-between text-[11px] text-slate-600">
+                        <span>{vendor.ownerName} • <span className="font-mono">{vendor.phone}</span></span>
+                        <span className="font-mono font-semibold text-slate-900">
+                          {vendor.ordersCount ?? 0} orders • ₹{(vendor.revenue ?? 0).toFixed(0)}
+                        </span>
+                      </div>
 
-                      <td className="py-3.5 px-3 font-mono font-medium text-slate-800">
-                        ₹{(vendor.revenue ?? 0).toFixed(0)}
-                      </td>
-
-                      <td className="py-3.5 px-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedVendor(vendor)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
-                            title="View Details"
-                          >
-                            <Eye size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              viewCredentialsMutation.mutate(vendor._id);
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                            title="View Credentials & Password"
-                          >
-                            <Key size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const newStatus = isActive ? 'SUSPENDED' : 'ACTIVE';
-                              if (
-                                confirm(
-                                  `Are you sure you want to mark ${vendor.shopName} as ${newStatus}?`
-                                )
-                              ) {
-                                toggleStatusMutation.mutate({
-                                  id: vendor._id,
-                                  status: newStatus,
-                                });
-                              }
-                            }}
-                            className={`p-1.5 rounded-lg transition-colors ${
-                              isActive
-                                ? 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
-                                : 'text-slate-500 hover:text-emerald-600 hover:bg-emerald-50'
-                            }`}
-                            title={isActive ? 'Deactivate Store' : 'Activate Store'}
-                          >
-                            <Power size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedVendor(vendor)}
+                          className="px-2.5 py-1.5 text-slate-600 bg-slate-100 rounded-lg inline-flex items-center gap-1 font-semibold"
+                        >
+                          <Eye size={13} />
+                          <span>Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => viewCredentialsMutation.mutate(vendor._id)}
+                          className="px-2.5 py-1.5 text-amber-700 bg-amber-50 rounded-lg inline-flex items-center gap-1 font-semibold"
+                        >
+                          <Key size={13} />
+                          <span>Credentials</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmToggle({
+                              id: vendor._id,
+                              shopName: vendor.shopName,
+                              newStatus: isActive ? 'SUSPENDED' : 'ACTIVE',
+                            })
+                          }
+                          className={`p-1.5 rounded-lg ${
+                            isActive ? 'text-rose-600 bg-rose-50' : 'text-emerald-600 bg-emerald-50'
+                          }`}
+                          title={isActive ? 'Suspend Store' : 'Activate Store'}
+                        >
+                          <Power size={14} />
+                        </button>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/60 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                      <th className="py-3 px-3">Vendor / Shop</th>
+                      <th className="py-3 px-3">Owner</th>
+                      <th className="py-3 px-3">Contact</th>
+                      <th className="py-3 px-3">Status</th>
+                      <th className="py-3 px-3">Orders</th>
+                      <th className="py-3 px-3">Revenue</th>
+                      <th className="py-3 px-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {vendors.map((vendor: any) => {
+                      const isActive = vendor.status === 'ACTIVE';
+
+                      return (
+                        <tr key={vendor._id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-3.5 px-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 font-bold flex items-center justify-center text-xs shrink-0 border border-blue-100">
+                                <Store size={15} />
+                              </div>
+                              <div>
+                                <div className="font-bold text-slate-900 leading-tight">
+                                  {vendor.shopName}
+                                </div>
+                                <div className="text-[11px] text-slate-500 truncate max-w-xs mt-0.5">
+                                  {vendor.address}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="font-medium text-slate-700">{vendor.ownerName}</div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="font-mono text-slate-600 text-[11px]">
+                              {vendor.phone}
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                isActive
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+                              }`}
+                            >
+                              {vendor.status}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-3 font-semibold text-slate-800">
+                            {vendor.ordersCount ?? 0}
+                          </td>
+
+                          <td className="py-3.5 px-3 font-mono font-medium text-slate-800">
+                            ₹{(vendor.revenue ?? 0).toFixed(0)}
+                          </td>
+
+                          <td className="py-3.5 px-3 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedVendor(vendor)}
+                                className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                                title="View Details"
+                              >
+                                <Eye size={15} />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => viewCredentialsMutation.mutate(vendor._id)}
+                                className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                                title="View Credentials & Password"
+                              >
+                                <Key size={15} />
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmToggle({
+                                    id: vendor._id,
+                                    shopName: vendor.shopName,
+                                    newStatus: isActive ? 'SUSPENDED' : 'ACTIVE',
+                                  })
+                                }
+                                className={`p-1.5 rounded-lg transition-colors ${
+                                  isActive
+                                    ? 'text-slate-500 hover:text-rose-600 hover:bg-rose-50'
+                                    : 'text-slate-500 hover:text-emerald-600 hover:bg-emerald-50'
+                                }`}
+                                title={isActive ? 'Suspend Store' : 'Activate Store'}
+                              >
+                                <Power size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Status Confirmation Modal */}
+      {confirmToggle && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmToggle(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-sm w-full p-5 space-y-4 text-left">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {confirmToggle.newStatus === 'SUSPENDED' ? 'Suspend Print Store?' : 'Activate Print Store?'}
+              </h3>
+              <p className="text-xs text-slate-600 mt-1">
+                Are you sure you want to mark <strong>{confirmToggle.shopName}</strong> as{' '}
+                <span className="font-semibold">{confirmToggle.newStatus}</span>?
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmToggle(null)}
+                className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={toggleStatusMutation.isPending}
+                onClick={() =>
+                  toggleStatusMutation.mutate({
+                    id: confirmToggle.id,
+                    status: confirmToggle.newStatus,
+                  })
+                }
+                className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 ${
+                  confirmToggle.newStatus === 'SUSPENDED'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {toggleStatusMutation.isPending && <Spinner size="sm" />}
+                <span>Confirm</span>
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Add / Generate Vendor Modal */}
       {isAddModalOpen && (
@@ -414,9 +521,8 @@ const VendorsPage: React.FC = () => {
             onClick={() => setIsAddModalOpen(false)}
           />
           <div className="flex min-h-full items-center justify-center p-4">
-            <div className="relative w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden animate-fade-in text-left">
-              {/* Modal Header */}
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
+            <div className="relative w-full max-w-lg max-h-[90dvh] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden animate-fade-in text-left">
+              <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 flex-shrink-0">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Generate Campus Vendor</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -432,13 +538,12 @@ const VendorsPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Modal Form */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   createVendorMutation.mutate(newVendorData);
                 }}
-                className="p-5 space-y-4"
+                className="p-5 space-y-4 overflow-y-auto flex-1"
               >
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -504,9 +609,6 @@ const VendorsPage: React.FC = () => {
                       }
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     />
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      Auto-generated if left blank
-                    </p>
                   </div>
 
                   <div>
@@ -522,16 +624,13 @@ const VendorsPage: React.FC = () => {
                       }
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
                     />
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      Auto-generated if left blank
-                    </p>
                   </div>
                 </div>
 
                 <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl flex items-start gap-2.5">
                   <Key size={16} className="text-blue-600 flex-shrink-0 mt-0.5" />
                   <div className="text-[11px] text-blue-900 leading-relaxed">
-                    <span className="font-semibold">Auto-Generated Credentials:</span> A login ID (email/phone) and password will be generated for the vendor to sign into the Vendor Portal (<code className="text-blue-800 bg-blue-100 px-1 py-0.5 rounded font-mono text-[10px]">/vendor/login</code>). You will be able to view and copy them immediately upon saving.
+                    <span className="font-semibold">Auto-Generated Credentials:</span> Login ID and password will be generated for the Vendor Portal (<code className="text-blue-800 bg-blue-100 px-1 py-0.5 rounded font-mono text-[10px]">/vendor/login</code>) and displayed for copying upon save.
                   </div>
                 </div>
 
@@ -551,7 +650,6 @@ const VendorsPage: React.FC = () => {
                   />
                 </div>
 
-                {/* Pricing Config */}
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
                   <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
                     Print Pricing Tiers
@@ -559,7 +657,7 @@ const VendorsPage: React.FC = () => {
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        B&W / Page (₹)
+                        B&amp;W / Page (₹)
                       </label>
                       <input
                         type="number"
@@ -618,7 +716,6 @@ const VendorsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Operating Hours */}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -648,11 +745,6 @@ const VendorsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-[11px] text-blue-800 leading-relaxed">
-                  Upon creation, this vendor will be marked <strong>ACTIVE</strong> and <strong>OPEN</strong>, automatically appearing in the students' vendor selection during print jobs.
-                </div>
-
-                {/* Modal Footer */}
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
                   <button
                     type="button"
@@ -684,9 +776,8 @@ const VendorsPage: React.FC = () => {
             onClick={() => setSelectedVendor(null)}
           />
 
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
+          <div className="fixed inset-y-0 right-0 max-w-full flex pl-4 sm:pl-10">
             <div className="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-              {/* Drawer Header */}
               <div className="p-5 border-b border-slate-200 flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
@@ -703,9 +794,7 @@ const VendorsPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Drawer Body */}
               <div className="p-5 overflow-y-auto flex-1 space-y-5 text-xs">
-                {/* Store Profile Card */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-700">Status</span>
@@ -735,7 +824,7 @@ const VendorsPage: React.FC = () => {
                     <span className="font-mono text-slate-900">{selectedVendor.phone}</span>
                   </div>
 
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-700">Campus Location</span>
                     <span className="text-right text-slate-700 max-w-[200px]">
                       {selectedVendor.address}
@@ -743,16 +832,12 @@ const VendorsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Vendor Portal Credentials Card */}
                 <div className="p-4 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5 font-bold text-blue-900 text-xs">
                       <Key size={14} className="text-blue-600" />
                       <span>Vendor Portal Credentials</span>
                     </div>
-                    <span className="text-[10px] bg-blue-100 text-blue-700 font-semibold px-2 py-0.5 rounded-full">
-                      Account Info
-                    </span>
                   </div>
 
                   <div className="space-y-1.5 text-[11px]">
@@ -773,9 +858,7 @@ const VendorsPage: React.FC = () => {
                   <div className="pt-2 border-t border-blue-100 flex items-center justify-end">
                     <button
                       type="button"
-                      onClick={() => {
-                        viewCredentialsMutation.mutate(selectedVendor._id);
-                      }}
+                      onClick={() => viewCredentialsMutation.mutate(selectedVendor._id)}
                       disabled={viewCredentialsMutation.isPending}
                       className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
                     >
@@ -785,7 +868,6 @@ const VendorsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Operating Hours */}
                 <div className="space-y-2">
                   <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
                     Operating Hours
@@ -801,14 +883,13 @@ const VendorsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Pricing Structure */}
                 <div className="space-y-2">
                   <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
                     Printing Rates
                   </span>
                   <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
                     <div className="flex justify-between text-slate-700">
-                      <span>Black & White per page:</span>
+                      <span>Black &amp; White per page:</span>
                       <span className="font-bold text-slate-900">
                         ₹{selectedVendor.pricing?.bwPerPage ?? 1.5}
                       </span>
@@ -828,7 +909,6 @@ const VendorsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Stats */}
                 <div className="space-y-2">
                   <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
                     Store Analytics
@@ -850,7 +930,6 @@ const VendorsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Drawer Footer */}
               <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
                 <button
                   type="button"
@@ -864,6 +943,7 @@ const VendorsPage: React.FC = () => {
           </div>
         </div>
       )}
+
       {/* Vendor Credentials Modal */}
       {createdCredentials && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">

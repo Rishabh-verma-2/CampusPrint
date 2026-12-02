@@ -1,25 +1,22 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import {
   Printer,
   Search,
   RefreshCw,
   Eye,
   Filter,
-  CheckCircle2,
-  Clock,
-  XCircle,
   FileText,
   Building2,
   User,
-  Phone,
   Layers,
-  Sparkles,
   X,
   CreditCard,
 } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { StatusBadge, Spinner } from '../../components/ui';
+import { AdminErrorState } from '../../components/admin/AdminErrorState';
 
 interface AdminOrder {
   _id: string;
@@ -56,15 +53,12 @@ interface AdminOrder {
   }>;
   printConfig: {
     colorMode: 'BW' | 'COLOR';
-    doubleSided: boolean;
-    paperSize: string;
+    sides?: 'SINGLE' | 'DOUBLE';
     copies: number;
     totalPages: number;
-    binding?: string;
-    orientation?: string;
+    pageRanges?: string;
   };
   pricing: {
-    perPage: number;
     subtotal: number;
     platformFee: number;
     total: number;
@@ -72,13 +66,6 @@ interface AdminOrder {
   status: string;
   createdAt: string;
   updatedAt?: string;
-  timeline?: {
-    queuedAt?: string;
-    acceptedAt?: string;
-    printedAt?: string;
-    collectedAt?: string;
-    cancelledAt?: string;
-  };
 }
 
 const statusOptions = [
@@ -92,15 +79,28 @@ const statusOptions = [
 ];
 
 const OrdersPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statusFilter = searchParams.get('status') || 'ALL';
+
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+
+  const handleStatusChange = (value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if (value === 'ALL') {
+      next.delete('status');
+    } else {
+      next.set('status', value);
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const {
     data,
     isLoading,
     isRefetching,
     refetch,
+    error,
   } = useQuery({
     queryKey: ['adminOrders', search, statusFilter],
     queryFn: () =>
@@ -165,7 +165,7 @@ const OrdersPage: React.FC = () => {
             Total Orders
           </p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{total}</p>
-          <span className="text-[11px] text-slate-400">All registered print jobs</span>
+          <span className="text-[11px] text-slate-400">Matching current filter</span>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
           <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
@@ -191,11 +191,11 @@ const OrdersPage: React.FC = () => {
       </div>
 
       {/* Search & Filters */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-96">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="relative w-full lg:w-80">
           <input
             type="text"
-            placeholder="Search by token (e.g. CP-1234), student, phone..."
+            placeholder="Search by 4-digit token, student, or phone..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-slate-400"
@@ -203,14 +203,14 @@ const OrdersPage: React.FC = () => {
           <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter size={14} className="text-slate-400 shrink-0" />
+        <div className="flex items-start sm:items-center gap-2 w-full lg:w-auto">
+          <Filter size={14} className="text-slate-400 shrink-0 mt-1.5 sm:mt-0" />
           <div className="flex flex-wrap gap-1.5">
             {statusOptions.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
-                onClick={() => setStatusFilter(opt.value)}
+                onClick={() => handleStatusChange(opt.value)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                   statusFilter === opt.value
                     ? 'bg-blue-600 text-white shadow-xs'
@@ -224,115 +224,167 @@ const OrdersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Orders Table */}
-      <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-        {isLoading ? (
-          <div className="p-12 flex flex-col items-center justify-center gap-3">
-            <Spinner />
-            <p className="text-xs text-slate-500">Loading print orders...</p>
-          </div>
-        ) : jobs.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
-              <FileText size={20} />
+      {/* Orders List / Table */}
+      {error ? (
+        <AdminErrorState title="Unable to load print orders" onRetry={() => refetch()} />
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+          {isLoading ? (
+            <div className="p-12 flex flex-col items-center justify-center gap-3">
+              <Spinner />
+              <p className="text-xs text-slate-500">Loading print orders...</p>
             </div>
-            <h3 className="text-sm font-semibold text-slate-900">No Orders Found</h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
-              {search || statusFilter !== 'ALL'
-                ? 'No print orders match the selected filters.'
-                : 'No student print jobs recorded in the system yet.'}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                  <th className="py-3 px-4">Token</th>
-                  <th className="py-3 px-4">Student</th>
-                  <th className="py-3 px-4">Vendor Shop</th>
-                  <th className="py-3 px-4">Specs & Pages</th>
-                  <th className="py-3 px-4">Amount</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4">Date & Time</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
+          ) : jobs.length === 0 ? (
+            <div className="p-12 text-center">
+              <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-400">
+                <FileText size={20} />
+              </div>
+              <h3 className="text-sm font-semibold text-slate-900">No Orders Found</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
+                {search || statusFilter !== 'ALL'
+                  ? 'No print orders match the selected filters.'
+                  : 'No student print jobs recorded in the system yet.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-slate-100">
                 {jobs.map((job) => {
-                  const studentName =
-                    job.studentId?.name || job.customerName || 'Student';
-                  const studentPhone =
-                    job.studentId?.phone || job.customerPhone || '';
-                  const studentEnrollment =
-                    job.studentId?.enrollmentNumber || job.customerEnrollment || '';
+                  const studentName = job.studentId?.name || job.customerName || 'Student';
                   const shopName = job.vendorId?.shopName || 'Campus Store';
+                  const isDouble = job.printConfig?.sides === 'DOUBLE';
 
                   return (
-                    <tr
-                      key={job._id}
-                      className="hover:bg-slate-50/80 transition-colors"
-                    >
-                      <td className="py-3 px-4 font-mono font-bold text-blue-700">
-                        {job.publicToken}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{studentName}</div>
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          {studentEnrollment || studentPhone || '—'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-800">{shopName}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900">
-                          {job.printConfig?.totalPages || 1} pages × {job.printConfig?.copies || 1}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {job.printConfig?.colorMode === 'COLOR' ? 'Color' : 'B&W'} •{' '}
-                          {job.printConfig?.doubleSided ? 'Double-sided' : 'Single-sided'}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-900">
-                        ₹{job.pricing?.total ?? 0}
-                      </td>
-                      <td className="py-3 px-4 text-center">
+                    <div key={job._id} className="p-4 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-blue-700 text-sm">
+                          #{job.publicToken}
+                        </span>
                         <StatusBadge status={job.status as any} showIcon={false} />
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 text-[11px]">
-                        <div>
-                          {new Date(job.createdAt).toLocaleDateString('en-IN', {
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">{studentName}</div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {shopName} • {job.printConfig?.totalPages || 1}p × {job.printConfig?.copies || 1} ({job.printConfig?.colorMode === 'COLOR' ? 'Color' : 'B&W'}, {isDouble ? 'Double' : 'Single'})
+                          </div>
+                        </div>
+                        <div className="font-bold font-mono text-slate-900 flex-shrink-0">
+                          ₹{job.pricing?.total ?? 0}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[11px] text-slate-400">
+                          {new Date(job.createdAt).toLocaleString('en-IN', {
                             day: 'numeric',
                             month: 'short',
-                            year: 'numeric',
-                          })}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {new Date(job.createdAt).toLocaleTimeString('en-IN', {
                             hour: '2-digit',
                             minute: '2-digit',
                           })}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-right">
+                        </span>
                         <button
                           type="button"
                           onClick={() => setSelectedOrderId(job._id)}
-                          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold"
+                          className="px-2.5 py-1 text-blue-600 bg-blue-50 rounded-lg inline-flex items-center gap-1 font-semibold"
                         >
-                          <Eye size={14} />
+                          <Eye size={13} />
                           <span>View</span>
                         </button>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/75 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                      <th className="py-3 px-4">Token</th>
+                      <th className="py-3 px-4">Student</th>
+                      <th className="py-3 px-4">Vendor Shop</th>
+                      <th className="py-3 px-4">Specs &amp; Pages</th>
+                      <th className="py-3 px-4">Amount</th>
+                      <th className="py-3 px-4 text-center">Status</th>
+                      <th className="py-3 px-4">Date &amp; Time</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {jobs.map((job) => {
+                      const studentName = job.studentId?.name || job.customerName || 'Student';
+                      const studentPhone = job.studentId?.phone || job.customerPhone || '';
+                      const studentEnrollment =
+                        job.studentId?.enrollmentNumber || job.customerEnrollment || '';
+                      const shopName = job.vendorId?.shopName || 'Campus Store';
+                      const isDouble = job.printConfig?.sides === 'DOUBLE';
+
+                      return (
+                        <tr key={job._id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-3 px-4 font-mono font-bold text-blue-700">
+                            {job.publicToken}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-900">{studentName}</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              {studentEnrollment || studentPhone || '—'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-medium text-slate-800">{shopName}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-medium text-slate-900">
+                              {job.printConfig?.totalPages || 1} pages × {job.printConfig?.copies || 1}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {job.printConfig?.colorMode === 'COLOR' ? 'Color' : 'B&W'} •{' '}
+                              {isDouble ? 'Double-sided' : 'Single-sided'}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900 font-mono">
+                            ₹{job.pricing?.total ?? 0}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <StatusBadge status={job.status as any} showIcon={false} />
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 text-[11px]">
+                            <div>
+                              {new Date(job.createdAt).toLocaleDateString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {new Date(job.createdAt).toLocaleTimeString('en-IN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrderId(job._id)}
+                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold"
+                            >
+                              <Eye size={14} />
+                              <span>View</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Order Details Drawer */}
       {selectedOrderId && (
@@ -341,7 +393,7 @@ const OrdersPage: React.FC = () => {
             className="absolute inset-0 bg-slate-900/30 backdrop-blur-xs transition-opacity"
             onClick={() => setSelectedOrderId(null)}
           />
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-10">
+          <div className="fixed inset-y-0 right-0 max-w-full flex pl-4 sm:pl-10">
             <div className="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
               {/* Drawer Header */}
               <div className="p-5 border-b border-slate-200 flex items-center justify-between">
@@ -354,7 +406,7 @@ const OrdersPage: React.FC = () => {
                       <StatusBadge status={selectedOrder.status as any} showIcon={false} />
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">Order Details & History</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Order Details &amp; History</p>
                 </div>
                 <button
                   type="button"
@@ -379,13 +431,13 @@ const OrdersPage: React.FC = () => {
                         <User size={13} /> Student Details
                       </h4>
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-slate-500">Name</span>
                           <span className="font-semibold text-slate-900">
                             {selectedOrder.studentId?.name || selectedOrder.customerName || '—'}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-slate-500">Enrollment</span>
                           <span className="font-mono font-medium text-slate-900">
                             {selectedOrder.studentId?.enrollmentNumber ||
@@ -393,7 +445,7 @@ const OrdersPage: React.FC = () => {
                               '—'}
                           </span>
                         </div>
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-slate-500">Contact</span>
                           <span className="font-mono text-slate-900">
                             {selectedOrder.studentId?.phone || selectedOrder.customerPhone || '—'}
@@ -408,14 +460,14 @@ const OrdersPage: React.FC = () => {
                         <Building2 size={13} /> Assigned Print Store
                       </h4>
                       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-slate-500">Shop Name</span>
                           <span className="font-semibold text-slate-900">
                             {selectedOrder.vendorId?.shopName || 'Campus Store'}
                           </span>
                         </div>
                         {selectedOrder.vendorId?.address && (
-                          <div className="flex justify-between">
+                          <div className="flex justify-between gap-2">
                             <span className="text-slate-500">Location</span>
                             <span className="text-slate-700 text-right">
                               {selectedOrder.vendorId.address}
@@ -423,7 +475,7 @@ const OrdersPage: React.FC = () => {
                           </div>
                         )}
                         {selectedOrder.vendorId?.phone && (
-                          <div className="flex justify-between">
+                          <div className="flex justify-between gap-2">
                             <span className="text-slate-500">Shop Phone</span>
                             <span className="font-mono text-slate-700">
                               {selectedOrder.vendorId.phone}
@@ -450,7 +502,7 @@ const OrdersPage: React.FC = () => {
                         <div className="flex justify-between">
                           <span className="text-slate-500">Sides</span>
                           <span className="font-medium text-slate-900">
-                            {selectedOrder.printConfig?.doubleSided
+                            {selectedOrder.printConfig?.sides === 'DOUBLE'
                               ? 'Double-Sided (Duplex)'
                               : 'Single-Sided'}
                           </span>
@@ -505,7 +557,7 @@ const OrdersPage: React.FC = () => {
                             </div>
                           </div>
                         ) : (
-                          <p className="text-xs text-slate-400 italic">No document file attached</p>
+                          <p className="text-xs text-slate-400 italic">Document deleted after handover</p>
                         )}
                       </div>
                     </div>

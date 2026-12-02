@@ -9,15 +9,10 @@ import {
   Store,
   CreditCard,
   Layers,
-  Sparkles,
-  PieChart,
-  Calendar,
-  CheckCircle2,
-  XCircle,
-  TrendingUp,
 } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { Spinner } from '../../components/ui';
+import { AdminErrorState } from '../../components/admin/AdminErrorState';
 
 const AnalyticsPage: React.FC = () => {
   const [period, setPeriod] = useState<'today' | '7d' | '30d'>('7d');
@@ -27,6 +22,7 @@ const AnalyticsPage: React.FC = () => {
     isLoading,
     isRefetching,
     refetch,
+    error,
   } = useQuery({
     queryKey: ['adminAnalytics', period],
     queryFn: () => adminApi.getAnalytics(period).then((r) => r.data.data),
@@ -46,9 +42,14 @@ const AnalyticsPage: React.FC = () => {
     jobsPerStudent: '0',
   };
 
+  const revenue = data?.revenue || {
+    totalRevenue: 0,
+    vendorEarnings: 0,
+    platformFees: 0,
+  };
+
   const vendorPerformance = data?.vendorPerformance || [];
-  const statusDistribution = data?.statusDistribution || [];
-  const platformFee = data?.platformFee ?? 1;
+  const platformFee = data?.platformFee ?? 2;
 
   const bwPercentage =
     printActivity.totalPages > 0
@@ -72,11 +73,11 @@ const AnalyticsPage: React.FC = () => {
             Platform Analytics
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Aggregated printing demand, store performance metrics, and student engagement insights
+            Aggregated printing demand, store performance metrics, and revenue insights
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
           {/* Period Selector */}
           <div className="flex bg-slate-100 p-1 rounded-xl">
             {(
@@ -118,13 +119,15 @@ const AnalyticsPage: React.FC = () => {
           <Spinner />
           <p className="text-xs text-slate-500">Compiling real-time analytics...</p>
         </div>
+      ) : error ? (
+        <AdminErrorState title="Unable to load analytics" onRetry={() => refetch()} />
       ) : (
         <>
           {/* Print Activity Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                   Total Print Jobs
                 </span>
                 <Printer size={16} className="text-blue-600" />
@@ -133,10 +136,10 @@ const AnalyticsPage: React.FC = () => {
               <span className="text-[11px] text-slate-400">In selected period</span>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Total Pages Printed
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Pages Printed
                 </span>
                 <FileText size={16} className="text-indigo-600" />
               </div>
@@ -146,33 +149,33 @@ const AnalyticsPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                  Active Students
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Gross Revenue
                 </span>
-                <Users size={16} className="text-emerald-600" />
+                <CreditCard size={16} className="text-emerald-600" />
               </div>
-              <p className="text-2xl font-bold text-slate-900 mt-2">
-                {studentActivity.activeStudents}
+              <p className="text-2xl font-bold text-emerald-600 mt-2 font-mono">
+                ₹{Number(revenue.totalRevenue || 0).toFixed(0)}
               </p>
               <span className="text-[11px] text-slate-400">
-                {studentActivity.repeatUsers} repeat print users
+                Vendor share: ₹{Number(revenue.vendorEarnings || 0).toFixed(0)}
               </span>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                   Platform Fees
                 </span>
                 <CreditCard size={16} className="text-amber-600" />
               </div>
-              <p className="text-2xl font-bold text-slate-900 mt-2">
-                ₹{(printActivity.totalJobs * platformFee).toFixed(0)}
+              <p className="text-2xl font-bold text-slate-900 mt-2 font-mono">
+                ₹{Number(revenue.platformFees || 0).toFixed(0)}
               </p>
               <span className="text-[11px] text-slate-400">
-                At ₹{platformFee} base convenience fee
+                Baseline ₹{platformFee} / order
               </span>
             </div>
           </div>
@@ -183,7 +186,7 @@ const AnalyticsPage: React.FC = () => {
             <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Layers size={16} className="text-blue-600" />
-                <span>Color vs. Black & White Volume</span>
+                <span>Color vs. Black &amp; White Volume</span>
               </h3>
               <p className="text-xs text-slate-500">
                 Distribution of student print jobs by toner color selection
@@ -206,7 +209,7 @@ const AnalyticsPage: React.FC = () => {
                     <div className="border border-slate-100 rounded-xl p-3 bg-slate-50/50">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-slate-700" />
-                        <span className="text-xs font-medium text-slate-700">Black & White</span>
+                        <span className="text-xs font-medium text-slate-700">Black &amp; White</span>
                       </div>
                       <p className="text-lg font-bold text-slate-900 mt-1.5">
                         {printActivity.bwPages}{' '}
@@ -241,10 +244,10 @@ const AnalyticsPage: React.FC = () => {
             <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Users size={16} className="text-emerald-600" />
-                <span>Student Adoption & Retention</span>
+                <span>Student Adoption &amp; Retention</span>
               </h3>
               <p className="text-xs text-slate-500">
-                Student cohort printing frequency across Parul University campus
+                Student cohort printing frequency across campus
               </p>
 
               <div className="space-y-3 pt-2">
@@ -276,7 +279,7 @@ const AnalyticsPage: React.FC = () => {
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Store size={16} className="text-blue-600" />
-                  <span>Store Performance & Fulfillment</span>
+                  <span>Store Performance &amp; Fulfillment</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Print completion and cancellation breakdown per store

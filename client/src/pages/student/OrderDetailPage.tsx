@@ -1,19 +1,35 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Phone, CreditCard, Loader2, Clock, Users, CheckCircle2, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Phone,
+  CreditCard,
+  Loader2,
+  Clock,
+  Users,
+  CheckCircle2,
+  Sparkles,
+  Copy,
+  Check,
+  FileText,
+  Store,
+  RefreshCw,
+  XCircle,
+} from 'lucide-react';
 import { printJobApi } from '../../api/printJobApi';
 import { paymentApi } from '../../api/paymentApi';
-import { StatusBadge, Spinner, ErrorState, TokenDisplay } from '../../components/ui';
+import { StatusBadge, Spinner, ErrorState } from '../../components/ui';
 import { useSocket } from '../../context/SocketContext';
 import { toast } from 'sonner';
 import type { PrintJob, PrintJobStatus } from '../../types';
 
-const STATUS_STEPS: PrintJobStatus[] = ['PAYMENT_PENDING', 'QUEUED', 'ACCEPTED', 'PRINTING', 'READY', 'COLLECTED'];
+const PAID_STEPS: PrintJobStatus[] = ['QUEUED', 'ACCEPTED', 'PRINTING', 'READY', 'COLLECTED'];
+const ALL_STEPS: PrintJobStatus[] = ['PAYMENT_PENDING', ...PAID_STEPS];
 
 const STEP_LABELS: Record<string, string> = {
   PAYMENT_PENDING: 'Payment',
-  QUEUED: 'Submitted',
+  QUEUED: 'Queued',
   ACCEPTED: 'Accepted',
   PRINTING: 'Printing',
   READY: 'Ready',
@@ -23,33 +39,35 @@ const STEP_LABELS: Record<string, string> = {
 const OrderDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
   const { socket } = useSocket();
 
-  const { data, isLoading, error } = useQuery({
+  const fromPayment = Boolean((location.state as { fromPayment?: boolean } | null)?.fromPayment);
+
+  const { data, isLoading, isRefetching, error, refetch } = useQuery({
     queryKey: ['job', id],
-    queryFn: () => printJobApi.getById(id!).then(r => r.data.data),
+    queryFn: () => printJobApi.getById(id!).then((r) => r.data.data),
     enabled: !!id,
     refetchInterval: 30000,
   });
 
   const job: PrintJob | undefined = data?.job;
 
-  // Queue position — poll every 30s while in active states
   const activeStatuses = ['QUEUED', 'ACCEPTED', 'PRINTING'];
-  const isActive = job && activeStatuses.includes(job.status);
+  const isActive = Boolean(job && activeStatuses.includes(job.status));
 
   const { data: queueData, refetch: refetchQueue } = useQuery({
     queryKey: ['queuePosition', id],
-    queryFn: () => printJobApi.getQueuePosition(id!).then(r => r.data.data),
-    enabled: !!id && !!isActive,
+    queryFn: () => printJobApi.getQueuePosition(id!).then((r) => r.data.data),
+    enabled: !!id && isActive,
     refetchInterval: 30000,
     staleTime: 10000,
   });
 
   const [isPayingNow, setIsPayingNow] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
 
-  // Live updates — refetch job and queue position on any update
   useEffect(() => {
     if (!socket) return;
 
@@ -58,7 +76,6 @@ const OrderDetailPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['queuePosition', id] });
     };
 
-    // queue:updated fires whenever any job at the same vendor changes status
     const handleQueueUpdate = () => {
       refetchQueue();
     };
@@ -74,7 +91,10 @@ const OrderDetailPage: React.FC = () => {
 
   const loadCashfreeSDK = (): Promise<void> => {
     return new Promise((resolve, reject) => {
-      if ((window as any).Cashfree) { resolve(); return; }
+      if ((window as any).Cashfree) {
+        resolve();
+        return;
+      }
       const script = document.createElement('script');
       script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
       script.async = true;
@@ -84,7 +104,7 @@ const OrderDetailPage: React.FC = () => {
     });
   };
 
-  const handlePayNow = useCallback(async () => {
+  const handlePayNow = async () => {
     if (!job?._id) return;
     setIsPayingNow(true);
     try {
@@ -96,7 +116,6 @@ const OrderDetailPage: React.FC = () => {
       const cashfree = (window as any).Cashfree({ mode: cashfreeMode });
       cashfree.checkout({ paymentSessionId, redirectTarget: '_self' }).then((result: any) => {
         if (result?.error) {
-          console.error('[Cashfree Checkout Error]', result.error);
           toast.error(result.error.message || 'Payment could not be completed. Please try again.');
           setIsPayingNow(false);
         }
@@ -105,9 +124,9 @@ const OrderDetailPage: React.FC = () => {
       toast.error(err.response?.data?.message || 'Failed to initiate payment. Please try again.');
       setIsPayingNow(false);
     }
-  }, [job?._id]);
+  };
 
-  const handleSimulatePayment = useCallback(async () => {
+  const handleSimulatePayment = async () => {
     if (!job?._id) return;
     setIsPayingNow(true);
     try {
@@ -120,268 +139,294 @@ const OrderDetailPage: React.FC = () => {
     } finally {
       setIsPayingNow(false);
     }
-  }, [job?._id, id, qc]);
+  };
 
-  if (isLoading) return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem' }}><Spinner size="lg" /></div>;
-  if (error || !job) return <ErrorState message="Order not found." onRetry={() => qc.invalidateQueries({ queryKey: ['job', id] })} />;
+  const handleCopyToken = (token: string) => {
+    navigator.clipboard.writeText(token);
+    setCopiedToken(true);
+    toast.success('Pickup token copied');
+    window.setTimeout(() => setCopiedToken(false), 2000);
+  };
 
-  const doc = typeof job.documentId === 'object' ? (job.documentId as { originalName: string; pageCount: number; fileSize: number }) : null;
-  const vendor = typeof job.vendorId === 'object' ? (job.vendorId as { shopName: string; address: string; phone: string }) : null;
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-16">
+        <Spinner size="lg" />
+      </div>
+    );
+  }
 
-  const currentStepIdx = STATUS_STEPS.indexOf(job.status);
-  const isCancelled = job.status === 'CANCELLED';
+  if (error || !job) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-8">
+        <ErrorState
+          message="Order not found."
+          onRetry={() => qc.invalidateQueries({ queryKey: ['job', id] })}
+        />
+      </div>
+    );
+  }
+
+  const doc =
+    typeof job.documentId === 'object'
+      ? (job.documentId as { _id?: string; originalName: string; pageCount: number; fileSize: number })
+      : null;
+  const docsList =
+    Array.isArray(job.documentIds) && job.documentIds.length > 0
+      ? job.documentIds.filter((d): d is { _id: string; originalName: string; pageCount: number; fileSize: number; fileType: string; createdAt: string } => typeof d === 'object' && d !== null)
+      : doc
+      ? [doc]
+      : [];
+  const vendor =
+    typeof job.vendorId === 'object'
+      ? (job.vendorId as { shopName: string; address: string; phone: string })
+      : null;
+
+  const isCancelled = job.status === 'CANCELLED' || job.status === 'FAILED';
   const isReady = job.status === 'READY';
   const isPaymentPending = job.status === 'PAYMENT_PENDING';
   const isCollected = job.status === 'COLLECTED';
 
+  const steps = isPaymentPending ? ALL_STEPS : PAID_STEPS;
+  const currentStepIdx = steps.indexOf(job.status);
+
+  const tokenCardTheme =
+    isReady || isCollected
+      ? 'from-emerald-600 to-teal-600'
+      : isCancelled
+      ? 'from-slate-700 to-slate-800'
+      : isPaymentPending
+      ? 'from-amber-500 to-orange-600'
+      : 'from-blue-600 to-indigo-600';
+
   const qp = queueData;
 
   return (
-    <div className="cp-page animate-fade-in" style={{ maxWidth: 600, margin: '0 auto' }}>
-      {/* Back */}
-      <button className="cp-btn cp-btn-ghost cp-btn-sm" onClick={() => navigate(-1)} style={{ marginBottom: '1rem' }}>
-        <ArrowLeft size={16} /> Back
-      </button>
-
-      {/* Payment Pending CTA */}
-      {isPaymentPending && (
-        <div
-          style={{
-            background: 'linear-gradient(135deg, #EEF2FF, #E0E7FF)',
-            border: '1px solid #A5B4FC',
-            borderRadius: '1rem',
-            padding: '1.5rem',
-            marginBottom: '1rem',
-            textAlign: 'center',
-          }}
+    <div className="max-w-3xl mx-auto px-4 py-6 sm:py-8 space-y-4 sm:space-y-5 animate-fade-in text-left">
+      {/* Top Action Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            fromPayment
+              ? navigate('/student', { replace: true })
+              : navigate('/student/orders')
+          }
+          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <div style={{ fontSize: '1.5rem', marginBottom: '0.5rem' }}>💳</div>
-          <h3 style={{ margin: '0 0 0.4rem', fontWeight: 700, color: '#3730A3' }}>Payment Required</h3>
-          <p style={{ margin: '0 0 1rem', color: '#4338CA', fontSize: '0.85rem' }}>
-            Complete your UPI payment to send this job to the vendor's queue.
-          </p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'center' }}>
-            <button
-              id="pay-now-order-detail-btn"
-              onClick={handlePayNow}
-              disabled={isPayingNow}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '0.5rem',
-                padding: '0.75rem 1.75rem',
-                background: '#4F46E5', color: 'white',
-                border: 'none', borderRadius: '0.75rem',
-                fontWeight: 700, fontSize: '0.95rem',
-                cursor: isPayingNow ? 'not-allowed' : 'pointer',
-                opacity: isPayingNow ? 0.7 : 1,
-                boxShadow: '0 2px 8px rgba(79, 70, 229, 0.3)',
-              }}
-            >
-              {isPayingNow ? (
-                <><Loader2 size={18} className="animate-spin" /><span>Preparing payment...</span></>
-              ) : (
-                <><CreditCard size={18} /><span>Pay ₹{job.pricing.total} with UPI</span></>
-              )}
-            </button>
+          <ArrowLeft size={14} />
+          <span>{fromPayment ? 'Dashboard' : 'Back to Orders'}</span>
+        </button>
 
+        <button
+          type="button"
+          onClick={() => {
+            refetch();
+            if (isActive) refetchQueue();
+          }}
+          disabled={isRefetching}
+          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <RefreshCw size={13} className={isRefetching ? 'animate-spin' : ''} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* Hero Token Card */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+        <div className={`bg-gradient-to-r ${tokenCardTheme} p-5 sm:p-6 text-white`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+              {isReady
+                ? 'Ready for Counter Pickup'
+                : isCollected
+                ? 'Order Collected'
+                : isCancelled
+                ? 'Order Closed'
+                : isPaymentPending
+                ? 'Awaiting Payment'
+                : 'Your Pickup Token'}
+            </span>
+            <StatusBadge status={job.status} />
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-3xl sm:text-4xl font-extrabold font-mono tracking-widest">
+              {job.publicToken}
+            </div>
             <button
               type="button"
-              id="simulate-payment-btn"
-              onClick={handleSimulatePayment}
-              disabled={isPayingNow}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '0.35rem',
-                padding: '0.45rem 1rem',
-                background: '#EEF2FF', color: '#4338CA',
-                border: '1px dashed #6366F1', borderRadius: '0.5rem',
-                fontWeight: 600, fontSize: '0.8rem',
-                cursor: isPayingNow ? 'not-allowed' : 'pointer',
-              }}
+              onClick={() => handleCopyToken(job.publicToken)}
+              className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer flex-shrink-0"
             >
-              <span>⚡ Simulate Success (Sandbox / Dev)</span>
+              {copiedToken ? <Check size={14} /> : <Copy size={14} />}
+              <span>{copiedToken ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
-        </div>
-      )}
 
-      {/* Header — Token + Status */}
-      <div
-        className="cp-card"
-        style={{
-          background: isReady
-            ? 'linear-gradient(135deg, rgba(16,185,129,0.1), rgba(16,185,129,0.03))'
-            : isCollected
-            ? 'linear-gradient(135deg, rgba(100,116,139,0.08), rgba(100,116,139,0.02))'
-            : 'var(--gradient-card)',
-          border: isReady
-            ? '1px solid rgba(16,185,129,0.3)'
-            : 'border: 1px solid var(--surface-border)',
-          marginBottom: '1rem',
-          textAlign: 'center',
-          padding: '2rem 1.5rem',
-        }}
-      >
-        {isReady && <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>✨</div>}
-        {isCollected && <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>✅</div>}
-
-        <p style={{ margin: '0 0 0.5rem', color: 'var(--text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', fontWeight: 600 }}>
-          {isReady ? 'Ready for Pickup!' : isCollected ? 'Collected — All Done!' : 'Your Pickup Token'}
-        </p>
-
-        {/* Big token display — student tells this number verbally to vendor */}
-        <div style={{ marginBottom: '0.75rem' }}>
-          <TokenDisplay token={job.publicToken} large />
+          <p className="text-xs text-white/85 mt-2">
+            {isReady
+              ? `Show token ${job.publicToken} at ${vendor?.shopName || 'the shop counter'} to collect your prints.`
+              : isCollected
+              ? 'This print job has been handed over and uploaded PDFs were permanently deleted.'
+              : isCancelled
+              ? 'This order was cancelled and will not be printed.'
+              : isPaymentPending
+              ? 'Complete payment below to send this print job to the vendor.'
+              : 'Share this token number at the counter once your order is ready.'}
+          </p>
         </div>
 
-        <StatusBadge status={job.status} />
+        {/* Payment Pending CTA */}
+        {isPaymentPending && (
+          <div className="p-5 bg-amber-50/60 border-t border-amber-200/80 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Payment Required</h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Complete online payment to queue your document at the print shop.
+                </p>
+              </div>
+              <button
+                id="pay-now-order-detail-btn"
+                type="button"
+                onClick={handlePayNow}
+                disabled={isPayingNow}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-xs inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer flex-shrink-0"
+              >
+                {isPayingNow ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>Preparing...</span>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard size={16} />
+                    <span>Pay ₹{job.pricing.total}</span>
+                  </>
+                )}
+              </button>
+            </div>
 
-        {isReady && (
-          <div
-            style={{
-              marginTop: '1.25rem',
-              padding: '1rem',
-              background: 'rgba(16,185,129,0.08)',
-              borderRadius: '0.75rem',
-              border: '1px solid rgba(16,185,129,0.2)',
-            }}
-          >
-            <p style={{ color: '#065f46', fontSize: '0.9rem', fontWeight: 600, margin: '0 0 0.35rem' }}>
-              🎉 Your prints are ready!
-            </p>
-            <p style={{ color: '#047857', fontSize: '0.82rem', margin: 0 }}>
-              Tell the vendor your token number <strong>{job.publicToken}</strong> to collect your prints.
-            </p>
+            {import.meta.env.DEV && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  id="simulate-payment-btn"
+                  onClick={handleSimulatePayment}
+                  disabled={isPayingNow}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-dashed border-blue-400 text-blue-700 text-xs font-semibold cursor-pointer"
+                >
+                  Simulate Payment Success (Dev)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Cancelled Notice */}
+        {isCancelled && (
+          <div className="p-4 bg-rose-50/70 border-t border-rose-200/80 flex items-start gap-2.5 text-xs text-rose-800">
+            <XCircle size={16} className="text-rose-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold">Order {job.status.toLowerCase()}</span>
+              {(job as any).cancellationReason && (
+                <span className="block text-rose-700 mt-0.5">
+                  Reason: {(job as any).cancellationReason}
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* ─── Real-time Queue Position ────────────────────────────────────────── */}
+      {/* Live Queue Position */}
       {isActive && qp && (
         <div
-          className="cp-card"
-          style={{
-            marginBottom: '1rem',
-            padding: '1.25rem',
-            background: qp.position === 1
-              ? 'linear-gradient(135deg, #ECFDF5, #D1FAE5)'
-              : 'linear-gradient(135deg, #EFF6FF, #DBEAFE)',
-            border: qp.position === 1
-              ? '1px solid rgba(16,185,129,0.3)'
-              : '1px solid rgba(59,130,246,0.25)',
-          }}
+          className={`rounded-2xl p-4 sm:p-5 border shadow-xs ${
+            qp.position === 1
+              ? 'bg-emerald-50/80 border-emerald-200'
+              : 'bg-blue-50/70 border-blue-200'
+          }`}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
+          <div className="flex items-center gap-3 mb-3.5">
             <div
-              style={{
-                width: 44, height: 44, borderRadius: '50%',
-                background: qp.position === 1 ? '#10B981' : '#3B82F6',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                flexShrink: 0,
-              }}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center text-white flex-shrink-0 ${
+                qp.position === 1 ? 'bg-emerald-600' : 'bg-blue-600'
+              }`}
             >
-              {qp.position === 1
-                ? <Sparkles size={22} color="white" />
-                : <Users size={22} color="white" />
-              }
+              {qp.position === 1 ? <Sparkles size={18} /> : <Users size={18} />}
             </div>
             <div>
-              <p style={{ margin: 0, fontWeight: 700, fontSize: '1rem', color: '#0F172A' }}>
-                {qp.position === 1 ? '🎉 You\'re next!' : `Queue Position #${qp.position}`}
-              </p>
-              <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569' }}>
-                {qp.message}
-              </p>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                {qp.position === 1 ? "You're up next!" : `Queue Position #${qp.position}`}
+              </h2>
+              <p className="text-xs text-slate-600">{qp.message}</p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '1rem', fontSize: '0.8rem' }}>
-            <div
-              style={{
-                flex: 1, textAlign: 'center', padding: '0.6rem',
-                background: 'rgba(255,255,255,0.7)', borderRadius: '0.6rem',
-                border: '1px solid rgba(0,0,0,0.06)',
-              }}
-            >
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#1E40AF' }}>{qp.jobsAhead}</div>
-              <div style={{ color: '#64748B', fontSize: '0.72rem' }}>Jobs ahead</div>
-            </div>
-            <div
-              style={{
-                flex: 1, textAlign: 'center', padding: '0.6rem',
-                background: 'rgba(255,255,255,0.7)', borderRadius: '0.6rem',
-                border: '1px solid rgba(0,0,0,0.06)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-                <Clock size={14} color="#1E40AF" />
-                <span style={{ fontSize: '1.4rem', fontWeight: 800, color: '#1E40AF' }}>
-                  ~{qp.estimatedMinutes || '<3'}
-                </span>
+          <div className="grid grid-cols-3 gap-2.5 text-center">
+            <div className="bg-white/90 border border-slate-200/80 rounded-xl p-2.5">
+              <div className="text-lg sm:text-xl font-extrabold text-blue-700 font-mono">
+                {qp.jobsAhead}
               </div>
-              <div style={{ color: '#64748B', fontSize: '0.72rem' }}>Est. minutes</div>
+              <div className="text-[11px] text-slate-500">Jobs ahead</div>
             </div>
-            <div
-              style={{
-                flex: 1, textAlign: 'center', padding: '0.6rem',
-                background: 'rgba(255,255,255,0.7)', borderRadius: '0.6rem',
-                border: '1px solid rgba(0,0,0,0.06)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-                <CheckCircle2 size={14} color={job.status === 'PRINTING' ? '#10B981' : '#94A3B8'} />
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1E40AF', textTransform: 'capitalize' }}>
-                  {job.status.toLowerCase()}
-                </span>
+            <div className="bg-white/90 border border-slate-200/80 rounded-xl p-2.5">
+              <div className="text-lg sm:text-xl font-extrabold text-blue-700 font-mono inline-flex items-center justify-center gap-1">
+                <Clock size={14} />
+                <span>~{qp.estimatedMinutes || '<3'}m</span>
               </div>
-              <div style={{ color: '#64748B', fontSize: '0.72rem' }}>Status</div>
+              <div className="text-[11px] text-slate-500">Est. wait</div>
+            </div>
+            <div className="bg-white/90 border border-slate-200/80 rounded-xl p-2.5 flex flex-col justify-center">
+              <div className="text-xs sm:text-sm font-bold text-slate-900 capitalize inline-flex items-center justify-center gap-1">
+                <CheckCircle2
+                  size={14}
+                  className={job.status === 'PRINTING' ? 'text-emerald-600' : 'text-blue-600'}
+                />
+                <span>{job.status.toLowerCase()}</span>
+              </div>
+              <div className="text-[11px] text-slate-500">Live status</div>
             </div>
           </div>
-
-          <p style={{ margin: '0.75rem 0 0', fontSize: '0.72rem', color: '#94A3B8', textAlign: 'center' }}>
-            Updates automatically when vendor processes orders
-          </p>
         </div>
       )}
 
-      {/* Status timeline */}
+      {/* Order Progress Stepper */}
       {!isCancelled && (
-        <div className="cp-card" style={{ marginBottom: '1rem', padding: '1.25rem' }}>
-          <h3 style={{ margin: '0 0 1rem', fontSize: '0.9rem', fontWeight: 600 }}>Order Progress</h3>
-          <div style={{ display: 'flex', alignItems: 'flex-start', position: 'relative' }}>
-            {STATUS_STEPS.map((step, idx) => {
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-4">
+            Order Progress
+          </h2>
+          <div className="flex items-start justify-between relative">
+            {steps.map((step, idx) => {
               const done = idx < currentStepIdx;
               const active = idx === currentStepIdx;
               return (
-                <div key={step} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative' }}>
+                <div key={step} className="flex-1 flex flex-col items-center relative">
                   {idx > 0 && (
                     <div
-                      style={{
-                        position: 'absolute', left: '-50%', right: '50%', top: 10, height: 2,
-                        background: done || active ? 'var(--gradient-brand)' : 'var(--surface-border)',
-                        transition: 'background 0.4s',
-                      }}
+                      className={`absolute -left-1/2 right-1/2 top-3 h-0.5 transition-colors ${
+                        done || active ? 'bg-blue-600' : 'bg-slate-200'
+                      }`}
                     />
                   )}
                   <div
-                    style={{
-                      width: 22, height: 22, borderRadius: '50%',
-                      background: done ? 'var(--gradient-brand)' : active ? 'var(--brand-500)' : 'var(--surface-raised)',
-                      border: active ? '2px solid var(--brand-400)' : '2px solid transparent',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      fontSize: '0.6rem', color: 'white',
-                      boxShadow: active ? '0 0 10px rgba(99,102,241,0.5)' : 'none',
-                      transition: 'all 0.4s',
-                      position: 'relative', zIndex: 1,
-                    }}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold relative z-10 transition-all ${
+                      done
+                        ? 'bg-blue-600 text-white'
+                        : active
+                        ? 'bg-blue-600 text-white ring-4 ring-blue-100'
+                        : 'bg-slate-100 text-slate-400 border border-slate-200'
+                    }`}
                   >
-                    {done ? '✓' : active ? '●' : '○'}
+                    {done ? <Check size={12} /> : idx + 1}
                   </div>
                   <span
-                    style={{
-                      fontSize: '0.6rem', marginTop: '0.35rem',
-                      color: done || active ? 'var(--text-primary)' : 'var(--text-muted)',
-                      fontWeight: active ? 700 : 400,
-                      textAlign: 'center',
-                    }}
+                    className={`text-[10px] sm:text-[11px] mt-1.5 text-center leading-tight ${
+                      done || active ? 'font-semibold text-slate-900' : 'text-slate-400'
+                    }`}
                   >
                     {STEP_LABELS[step]}
                   </span>
@@ -392,83 +437,154 @@ const OrderDetailPage: React.FC = () => {
         </div>
       )}
 
-      {/* Details */}
-      <div className="cp-card" style={{ marginBottom: '1rem' }}>
-        <h3 style={{ margin: '0 0 1rem', fontSize: '0.9rem', fontWeight: 600 }}>Print Details</h3>
-        {[
-          { label: 'Document', value: doc?.originalName ?? 'N/A' },
-          {
-            label: 'Pages',
-            value:
-              job.printConfig.pageRanges !== 'all'
-                ? `${job.printConfig.totalPages} pages (custom: ${job.printConfig.pageRanges})`
-                : `${job.printConfig.totalPages} pages (All)`,
-          },
-          { label: 'Copies', value: job.printConfig.copies },
-          { label: 'Color', value: job.printConfig.colorMode === 'BW' ? 'Black & White' : 'Color' },
-          { label: 'Sides', value: job.printConfig.sides === 'SINGLE' ? 'Single-sided' : 'Double-sided' },
-        ].map(item => (
-          <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.45rem 0', borderBottom: '1px solid var(--surface-border)' }}>
-            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{item.label}</span>
-            <span style={{ fontWeight: 500, fontSize: '0.85rem' }}>{item.value}</span>
-          </div>
-        ))}
-      </div>
+      {/* Details Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Print Details */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3 text-xs">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <FileText size={14} className="text-blue-600" />
+            <span>Print Details</span>
+          </h2>
 
-      {/* Pricing */}
-      <div className="cp-card" style={{ marginBottom: '1rem' }}>
-        <h3 style={{ margin: '0 0 1rem', fontSize: '0.9rem', fontWeight: 600 }}>Price Breakdown</h3>
-        {[
-          { label: 'Print charges', value: job.pricing.subtotal },
-          { label: 'Platform fee', value: job.pricing.platformFee },
-          { label: 'Tax', value: job.pricing.tax },
-        ].map(item => (
-          <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0' }}>
-            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{item.label}</span>
-            <span style={{ fontSize: '0.85rem' }}>₹{item.value}</span>
-          </div>
-        ))}
-        <div className="cp-divider" />
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1rem' }}>
-          <span>Total</span>
-          <span style={{ color: 'var(--brand-400)' }}>₹{job.pricing.total}</span>
-        </div>
-      </div>
-
-      {/* Vendor */}
-      {vendor && (
-        <div className="cp-card" style={{ marginBottom: '1rem' }}>
-          <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.9rem', fontWeight: 600 }}>Vendor</h3>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div className="space-y-2.5">
             <div>
-              <div style={{ fontWeight: 600 }}>{vendor.shopName}</div>
-              <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{vendor.address}</div>
+              <span className="text-slate-500 block mb-1">
+                {docsList.length > 1 ? `Documents (${docsList.length})` : 'Document'}
+              </span>
+              {docsList.length > 0 ? (
+                <div className="space-y-1">
+                  {docsList.map((d, i) => (
+                    <div
+                      key={d._id || i}
+                      className="font-semibold text-slate-900 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 truncate"
+                    >
+                      {d.originalName}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span className="font-semibold text-slate-900">Document.pdf</span>
+              )}
             </div>
-            {vendor.phone && (
-              <a href={`tel:${vendor.phone}`} className="cp-btn cp-btn-secondary cp-btn-sm">
-                <Phone size={14} /> Call
-              </a>
-            )}
+
+            <div className="flex justify-between gap-2 pt-1 border-t border-slate-100">
+              <span className="text-slate-500">Pages</span>
+              <span className="font-semibold text-slate-900">
+                {job.printConfig?.pageRanges && job.printConfig.pageRanges !== 'all'
+                  ? `${job.printConfig.totalPages} pages (${job.printConfig.pageRanges})`
+                  : `${job.printConfig?.totalPages ?? 1} pages (All)`}
+              </span>
+            </div>
+
+            <div className="flex justify-between gap-2 pt-1 border-t border-slate-100">
+              <span className="text-slate-500">Copies</span>
+              <span className="font-semibold text-slate-900">{job.printConfig?.copies ?? 1}</span>
+            </div>
+
+            <div className="flex justify-between gap-2 pt-1 border-t border-slate-100">
+              <span className="text-slate-500">Color Mode</span>
+              <span className="font-semibold text-slate-900">
+                {job.printConfig?.colorMode === 'COLOR' ? 'Color' : 'Black & White'}
+              </span>
+            </div>
+
+            <div className="flex justify-between gap-2 pt-1 border-t border-slate-100">
+              <span className="text-slate-500">Sides</span>
+              <span className="font-semibold text-slate-900">
+                {job.printConfig?.sides === 'DOUBLE' ? 'Double-sided' : 'Single-sided'}
+              </span>
+            </div>
           </div>
         </div>
-      )}
 
-      {/* Timestamps */}
-      <div className="cp-card" style={{ marginBottom: '1rem' }}>
-        <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.9rem', fontWeight: 600 }}>Timeline</h3>
-        {[
-          { label: 'Ordered', ts: job.createdAt },
-          { label: 'Accepted', ts: job.acceptedAt },
-          { label: 'Printing started', ts: job.printingStartedAt },
-          { label: 'Ready', ts: job.readyAt },
-          { label: 'Collected', ts: job.collectedAt },
-          { label: 'Cancelled', ts: job.cancelledAt },
-        ].filter(t => t.ts).map(t => (
-          <div key={t.label} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.3rem 0', fontSize: '0.8rem' }}>
-            <span style={{ color: 'var(--text-secondary)' }}>{t.label}</span>
-            <span>{new Date(t.ts!).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+        {/* Price & Vendor */}
+        <div className="space-y-4">
+          {/* Price Breakdown */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2.5 text-xs">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1">
+              <CreditCard size={14} className="text-blue-600" />
+              <span>Price Breakdown</span>
+            </h2>
+
+            <div className="flex justify-between text-slate-600">
+              <span>Print charges</span>
+              <span className="font-mono font-medium text-slate-900">₹{job.pricing?.subtotal ?? 0}</span>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>Platform fee</span>
+              <span className="font-mono font-medium text-slate-900">₹{job.pricing?.platformFee ?? 0}</span>
+            </div>
+            {(job.pricing?.tax ?? 0) > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>Tax</span>
+                <span className="font-mono font-medium text-slate-900">₹{job.pricing.tax}</span>
+              </div>
+            )}
+            <div className="border-t border-slate-200 pt-2.5 flex justify-between items-center font-bold text-sm">
+              <span className="text-slate-900">Total</span>
+              <span className="text-blue-600 font-mono">₹{job.pricing?.total ?? 0}</span>
+            </div>
           </div>
-        ))}
+
+          {/* Vendor Info */}
+          {vendor && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3 text-xs">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Store size={14} className="text-blue-600" />
+                <span>Print Shop</span>
+              </h2>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900 text-sm truncate">{vendor.shopName}</div>
+                  {vendor.address && (
+                    <div className="text-slate-500 text-[11px] mt-0.5">{vendor.address}</div>
+                  )}
+                </div>
+                {vendor.phone && (
+                  <a
+                    href={`tel:${vendor.phone}`}
+                    className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1.5 flex-shrink-0 transition-colors"
+                  >
+                    <Phone size={13} />
+                    <span>Call</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Timeline */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2.5 text-xs">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1">
+          <Clock size={14} className="text-blue-600" />
+          <span>Timeline</span>
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
+          {[
+            { label: 'Ordered', ts: job.createdAt },
+            { label: 'Accepted', ts: job.acceptedAt },
+            { label: 'Printing started', ts: job.printingStartedAt },
+            { label: 'Ready for pickup', ts: job.readyAt },
+            { label: 'Collected', ts: job.collectedAt },
+            { label: 'Cancelled', ts: job.cancelledAt },
+          ]
+            .filter((t) => t.ts)
+            .map((t) => (
+              <div key={t.label} className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">{t.label}</span>
+                <span className="font-medium text-slate-800">
+                  {new Date(t.ts!).toLocaleString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
+            ))}
+        </div>
       </div>
     </div>
   );

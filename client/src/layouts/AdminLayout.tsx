@@ -12,7 +12,6 @@ import {
   Settings,
   ShieldCheck,
   ScrollText,
-  Printer,
   LogOut,
   Menu,
   X,
@@ -99,7 +98,7 @@ const AdminLayout: React.FC = () => {
 
       {/* ─── Sidebar ───────────────────────────────────────────────────────── */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 md:z-20 w-64 h-screen bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
+        className={`fixed top-0 bottom-0 left-0 z-50 md:z-20 w-64 h-dvh bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >

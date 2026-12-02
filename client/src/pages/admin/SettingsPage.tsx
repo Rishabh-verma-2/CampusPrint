@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Settings,
   Building2,
   Printer,
   CreditCard,
@@ -9,53 +8,53 @@ import {
   Save,
   RefreshCw,
   Sliders,
-  CheckCircle2,
-  Clock,
-  FileText,
   Lock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminApi } from '../../api/adminApi';
 import { Spinner } from '../../components/ui';
+import { AdminErrorState } from '../../components/admin/AdminErrorState';
 
 const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'general' | 'printing' | 'platform' | 'security'>('general');
 
-  // Form states
-  const [formData, setFormData] = useState({
-    maxFileSizeMb: 50,
-    maxPagesLimit: 250,
-    platformFee: 2,
-    orderExpiryHours: 48,
-    reprintWindowHours: 24,
-    supportEmail: 'support@campusprint.in',
-    allowGuestPrinting: false,
-    maintenanceMode: false,
-  });
+  const [edits, setEdits] = useState<Partial<{
+    maxFileSizeMb: number;
+    maxPagesLimit: number;
+    platformFee: number;
+    orderExpiryHours: number;
+    reprintWindowHours: number;
+    supportEmail: string;
+  }>>({});
 
   const {
     data,
     isLoading,
     isRefetching,
     refetch,
+    error,
   } = useQuery({
     queryKey: ['adminSettings'],
     queryFn: () => adminApi.getSettings().then((r) => r.data.data),
   });
 
-  useEffect(() => {
-    if (data?.settings) {
-      setFormData((prev) => ({
-        ...prev,
-        ...data.settings,
-      }));
-    }
-  }, [data]);
+  const s = data?.settings;
+  const formData = {
+    maxFileSizeMb: Number(edits.maxFileSizeMb ?? s?.maxFileSizeMb ?? 20),
+    maxPagesLimit: Number(edits.maxPagesLimit ?? s?.maxPagesLimit ?? 200),
+    platformFee: Number(edits.platformFee ?? s?.platformFee ?? 2),
+    orderExpiryHours: Number(edits.orderExpiryHours ?? s?.orderExpiryHours ?? 48),
+    reprintWindowHours: Number(edits.reprintWindowHours ?? s?.reprintWindowHours ?? 24),
+    supportEmail: String(edits.supportEmail ?? s?.supportEmail ?? 'support@campusprint.in'),
+  };
+
+  const setFormData = (next: typeof formData) => setEdits(next);
 
   const updateMutation = useMutation({
     mutationFn: (values: Record<string, unknown>) => adminApi.updateSettings(values),
     onSuccess: () => {
+      setEdits({});
       queryClient.invalidateQueries({ queryKey: ['adminSettings'] });
       queryClient.invalidateQueries({ queryKey: ['adminAnalytics'] });
       queryClient.invalidateQueries({ queryKey: ['adminDashboard'] });
@@ -92,7 +91,7 @@ const SettingsPage: React.FC = () => {
             Platform Settings
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Configure campus printing rules, store constraints, convenience fees, and operational parameters
+            Configure campus printing rules, upload limits, convenience fees, and operational parameters
           </p>
         </div>
 
@@ -112,6 +111,8 @@ const SettingsPage: React.FC = () => {
           <Spinner />
           <p className="text-xs text-slate-500">Loading system settings...</p>
         </div>
+      ) : error ? (
+        <AdminErrorState title="Unable to load settings" onRetry={() => refetch()} />
       ) : (
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Navigation Tabs */}
@@ -143,7 +144,7 @@ const SettingsPage: React.FC = () => {
 
           {/* Tab 1: General / University */}
           {activeTab === 'general' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Building2 size={16} className="text-blue-600" />
                 <span>Institutional Affiliation</span>
@@ -164,7 +165,7 @@ const SettingsPage: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-600 text-xs font-medium cursor-not-allowed"
                   />
                   <span className="text-[11px] text-slate-400 mt-1 block">
-                    CampusPrint is officially configured for Parul University
+                    CampusPrint is configured for {university.name}
                   </span>
                 </div>
 
@@ -182,7 +183,7 @@ const SettingsPage: React.FC = () => {
 
                 <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    Campus Address & Location
+                    Campus Address &amp; Location
                   </label>
                   <input
                     type="text"
@@ -211,10 +212,10 @@ const SettingsPage: React.FC = () => {
 
           {/* Tab 2: Printing Specifications */}
           {activeTab === 'printing' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Printer size={16} className="text-blue-600" />
-                <span>Print Job Constraints & Limits</span>
+                <span>Print Job Constraints &amp; Limits</span>
               </h3>
               <p className="text-xs text-slate-500">
                 Guardrails applied to student file uploads and print queues across all campus stores
@@ -239,7 +240,7 @@ const SettingsPage: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-[11px] text-slate-400 mt-1 block">
-                    Default limit: 50MB per document
+                    Default limit: 20 MB per PDF document
                   </span>
                 </div>
 
@@ -261,7 +262,7 @@ const SettingsPage: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-[11px] text-slate-400 mt-1 block">
-                    Prevents accidental oversized print jobs (default: 250 pages)
+                    Prevents oversized print jobs (default: 200 pages)
                   </span>
                 </div>
 
@@ -286,13 +287,13 @@ const SettingsPage: React.FC = () => {
 
           {/* Tab 3: Fees & Operations */}
           {activeTab === 'platform' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <CreditCard size={16} className="text-blue-600" />
-                <span>Fees & Store Lifecycle Rules</span>
+                <span>Fees &amp; Store Lifecycle Rules</span>
               </h3>
               <p className="text-xs text-slate-500">
-                Revenue sharing, platform convenience fee, and auto-cleanup timelines
+                Platform convenience fee and order lifecycle timelines
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
@@ -314,7 +315,7 @@ const SettingsPage: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   />
                   <span className="text-[11px] text-slate-400 mt-1 block">
-                    Standard CampusPrint platform convenience fee per order (₹2)
+                    Standard CampusPrint convenience fee per order (default: ₹2)
                   </span>
                 </div>
 
@@ -367,10 +368,10 @@ const SettingsPage: React.FC = () => {
 
           {/* Tab 4: Security & Access */}
           {activeTab === 'security' && (
-            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-5">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Shield size={16} className="text-blue-600" />
-                <span>Security & Admin Access</span>
+                <span>Security &amp; Admin Access</span>
               </h3>
               <p className="text-xs text-slate-500">
                 Administrative authentication policy and platform access restrictions
@@ -378,21 +379,21 @@ const SettingsPage: React.FC = () => {
 
               <div className="space-y-4 pt-2">
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-start gap-3">
-                  <Lock size={18} className="text-blue-600 mt-0.5" />
+                  <Lock size={18} className="text-blue-600 mt-0.5 flex-shrink-0" />
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">Developer Admin Account</h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Administrator access is restricted to developer credentials (<span className="font-mono text-slate-800">admin@campusprint.com</span>). Password credentials are stored hashed with bcrypt and never exposed in the UI.
+                      Administrator access is restricted to developer credentials (<span className="font-mono text-slate-800">admin@campusprint.com</span>). Passwords are stored hashed with bcrypt and never exposed in the UI.
                     </p>
                   </div>
                 </div>
 
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-start gap-3">
-                  <Shield size={18} className="text-emerald-600 mt-0.5" />
+                  <Shield size={18} className="text-emerald-600 mt-0.5 flex-shrink-0" />
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">Parul University Access Isolation</h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      All student accounts, campus print stores, and print job tokens are scoped to Parul University Main Campus. Cross-tenant access is prohibited at the database query layer.
+                      All student accounts, campus print stores, and print job tokens are scoped to {university.name}. Cross-tenant access is prohibited at the database query layer.
                     </p>
                   </div>
                 </div>
@@ -405,7 +406,7 @@ const SettingsPage: React.FC = () => {
             <button
               type="submit"
               disabled={updateMutation.isPending}
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 shadow-xs transition-colors disabled:opacity-50"
             >
               {updateMutation.isPending ? <Spinner /> : <Save size={14} />}
               <span>Save Changes</span>
