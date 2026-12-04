@@ -19,6 +19,11 @@ export interface IPrintJob extends Document {
   documentId: mongoose.Types.ObjectId;
   documentIds?: mongoose.Types.ObjectId[];
   originalDocumentId?: mongoose.Types.ObjectId;
+  documentSnapshots?: Array<{
+    originalName: string;
+    fileSize?: number;
+    pageCount?: number;
+  }>;
   isCustomPdf?: boolean;
   status: PrintJobStatus;
   printConfig: PrintConfig;
@@ -53,6 +58,13 @@ const printJobSchema = new Schema<IPrintJob>(
     documentId: { type: Schema.Types.ObjectId, ref: 'Document', required: true },
     documentIds: [{ type: Schema.Types.ObjectId, ref: 'Document' }],
     originalDocumentId: { type: Schema.Types.ObjectId, ref: 'Document' },
+    documentSnapshots: [
+      {
+        originalName: { type: String, required: true },
+        fileSize: { type: Number },
+        pageCount: { type: Number },
+      },
+    ],
     isCustomPdf: { type: Boolean, default: false },
     status: {
       type: String,

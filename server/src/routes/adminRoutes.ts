@@ -18,6 +18,8 @@ import {
   deactivateUser,
   getAdminOrders,
   getAdminOrderById,
+  getAdminOrderPdf,
+  deleteCompletedOrderPdfs,
   getAdminPayments,
   getComplaints,
   updateComplaint,
@@ -58,7 +60,10 @@ router.patch('/users/:id/deactivate', deactivateUser);
 
 // Orders
 router.get('/orders', getAdminOrders);
+router.delete('/orders/completed-pdfs', deleteCompletedOrderPdfs);
 router.get('/orders/:id', getAdminOrderById);
+router.get('/orders/:id/pdf', getAdminOrderPdf);
+router.delete('/orders/:id/pdfs', deleteCompletedOrderPdfs);
 
 // Payments
 router.get('/payments', getAdminPayments);

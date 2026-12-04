@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Search, Inbox, Plus } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import { printJobApi } from '../../api/printJobApi';
 import { StatusBadge, Skeleton, ErrorState } from '../../components/ui';
 import type { PrintJob } from '../../types';
@@ -28,6 +30,9 @@ const formatSpecs = (job: PrintJob, fallbackPages?: number) => {
 };
 
 const StudentOrdersPage: React.FC = () => {
+  const { user } = useAuth();
+  const { socket } = useSocket();
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState('');
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
@@ -35,9 +40,23 @@ const StudentOrdersPage: React.FC = () => {
   const statusParam = tab === 'active' ? undefined : tab || undefined;
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['myJobs', tab],
+    queryKey: ['myJobs', 'list', user?._id, tab],
     queryFn: () => printJobApi.getMyJobs({ status: statusParam, limit: 50 }).then((r) => r.data.data),
+    enabled: Boolean(user?._id),
   });
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefresh = () => {
+      queryClient.invalidateQueries({ queryKey: ['myJobs'] });
+    };
+    socket.on('printJob:updated', handleRefresh);
+    socket.on('printJob:created', handleRefresh);
+    return () => {
+      socket.off('printJob:updated', handleRefresh);
+      socket.off('printJob:created', handleRefresh);
+    };
+  }, [socket, queryClient]);
 
   let jobs: PrintJob[] = data?.jobs ?? [];
 

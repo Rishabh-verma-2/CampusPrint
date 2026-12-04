@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import {
-  BarChart,
-  Bar,
   XAxis,
   YAxis,
   Tooltip,
@@ -14,30 +13,28 @@ import {
   Area,
 } from 'recharts';
 import {
-  BarChart2,
   TrendingUp,
   Calendar,
   IndianRupee,
   Printer,
-  PieChart as PieIcon,
-  Layers,
   Building,
   ShieldCheck,
-  CheckCircle2,
-  FileText,
-  Clock,
-  ArrowUpRight,
+  Search,
+  Download,
+  RefreshCw,
 } from 'lucide-react';
 import { vendorApi } from '../../api/vendorApi';
-import { Spinner, EmptyState } from '../../components/ui';
+import { Spinner, ErrorState } from '../../components/ui';
 import { useSocket } from '../../context/SocketContext';
-import { useQueryClient } from '@tanstack/react-query';
+import { filterAndDedupeVendorJobs } from '../../utils/vendorJobs';
 
 const PIE_COLORS = ['#3b82f6', '#8b5cf6', '#ec4899', '#10b981', '#f59e0b'];
 
 const AnalyticsPage: React.FC = () => {
   const [period, setPeriod] = useState<'7d' | '30d'>('7d');
   const [ledgerTab, setLedgerTab] = useState<'orders' | 'daily'>('orders');
+  const [ledgerSearch, setLedgerSearch] = useState('');
+  const navigate = useNavigate();
   const { socket } = useSocket();
   const qc = useQueryClient();
 
@@ -57,17 +54,33 @@ const AnalyticsPage: React.FC = () => {
     };
   }, [socket, qc]);
 
-  const { data: dashData, isLoading: dashLoading } = useQuery({
+  const {
+    data: dashData,
+    isLoading: dashLoading,
+    error: dashError,
+    refetch: refetchDash,
+  } = useQuery({
     queryKey: ['vendorDashboard'],
     queryFn: () => vendorApi.getDashboard().then((r) => r.data.data),
   });
 
-  const { data: analyticsData, isLoading: analyticsLoading } = useQuery({
+  const {
+    data: analyticsData,
+    isLoading: analyticsLoading,
+    isRefetching,
+    error: analyticsError,
+    refetch: refetchAnalytics,
+  } = useQuery({
     queryKey: ['vendorAnalytics', period],
     queryFn: () => vendorApi.getAnalytics(period).then((r) => r.data.data),
   });
 
-  const { data: completedJobsData, isLoading: jobsLoading } = useQuery({
+  const {
+    data: completedJobsData,
+    isLoading: jobsLoading,
+    error: jobsError,
+    refetch: refetchCompleted,
+  } = useQuery({
     queryKey: ['vendorQueue', 'completed'],
     queryFn: () => vendorApi.getQueue({ status: 'completed', limit: 100 }).then((r) => r.data.data),
   });
@@ -80,6 +93,19 @@ const AnalyticsPage: React.FC = () => {
     );
   }
 
+  if (dashError || analyticsError || jobsError) {
+    return (
+      <ErrorState
+        message="Unable to load store analytics and ledger."
+        onRetry={() => {
+          refetchDash();
+          refetchAnalytics();
+          refetchCompleted();
+        }}
+      />
+    );
+  }
+
   const vendor = dashData?.vendor;
   const stats = dashData?.stats;
 
@@ -88,6 +114,34 @@ const AnalyticsPage: React.FC = () => {
   const printTypeDistribution: Array<{ _id: string; count: number }> =
     analyticsData?.printTypeDistribution || [];
   const completedJobs = completedJobsData?.jobs || [];
+  const filteredCompletedJobs = filterAndDedupeVendorJobs(completedJobs, ledgerSearch);
+
+  const exportCsv = () => {
+    const headers = ['Token', 'Customer', 'Pages', 'Copies', 'Gross (INR)', 'Payout (INR)', 'Fulfilled At'];
+    const rows = filteredCompletedJobs.map((job: any) => {
+      const studentObj = job.studentId;
+      const customer = (job.customerName || studentObj?.name || 'Student').replace(/"/g, '""');
+      const net = job.pricing?.vendorAmount ?? job.pricing?.total ?? 0;
+      const dt = new Date(job.updatedAt || job.createdAt).toISOString();
+      return [
+        `"${job.publicToken}"`,
+        `"${customer}"`,
+        job.printConfig?.totalPages ?? 1,
+        job.printConfig?.copies ?? 1,
+        job.pricing?.total ?? 0,
+        net,
+        `"${dt}"`,
+      ].join(',');
+    });
+    const csv = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `campusprint-ledger-${period}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const totalPeriodRevenue = revenueByDay.reduce((acc, curr) => acc + (curr.revenue || 0), 0);
   const totalPeriodOrders = revenueByDay.reduce((acc, curr) => acc + (curr.orders || 0), 0);
@@ -106,11 +160,25 @@ const AnalyticsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
             <ShieldCheck size={15} />
             <span>Daily Settlement Active</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              refetchDash();
+              refetchAnalytics();
+              refetchCompleted();
+            }}
+            disabled={isRefetching}
+            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+            title="Refresh analytics"
+          >
+            <RefreshCw size={15} className={isRefetching ? 'animate-spin' : ''} />
+          </button>
 
           <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
             <button
@@ -327,40 +395,68 @@ const AnalyticsPage: React.FC = () => {
 
       {/* ─── Tabbed Ledger Section ───────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900">Orders & Revenue Ledger</h2>
+            <h2 className="text-base font-bold text-slate-900">Orders &amp; Revenue Ledger</h2>
             <p className="text-xs text-slate-500">Complete audit trail of all fulfilled print jobs</p>
           </div>
 
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 self-start sm:self-center">
-            <button
-              onClick={() => setLedgerTab('orders')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                ledgerTab === 'orders'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Completed Orders ({completedJobs.length})
-            </button>
-            <button
-              onClick={() => setLedgerTab('daily')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
-                ledgerTab === 'daily'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Daily Breakdown ({revenueByDay.length})
-            </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {ledgerTab === 'orders' && (
+              <div className="relative min-w-[180px]">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search token or student..."
+                  value={ledgerSearch}
+                  onChange={(e) => setLedgerSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+            )}
+
+            {ledgerTab === 'orders' && filteredCompletedJobs.length > 0 && (
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Download size={13} />
+                <span>CSV</span>
+              </button>
+            )}
+
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setLedgerTab('orders')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  ledgerTab === 'orders'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Completed Orders ({filteredCompletedJobs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLedgerTab('daily')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  ledgerTab === 'daily'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Daily Breakdown ({revenueByDay.length})
+              </button>
+            </div>
           </div>
         </div>
 
         {ledgerTab === 'orders' ? (
-          completedJobs.length === 0 ? (
+          filteredCompletedJobs.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
-              No completed orders recorded yet. As student pickups are verified, they will appear here.
+              No completed orders match this view yet. As student pickups are verified, they will appear here.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -377,22 +473,35 @@ const AnalyticsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {completedJobs.map((job: any) => {
+                  {filteredCompletedJobs.map((job: any) => {
                     const studentObj = job.studentId;
                     const customerName = job.customerName || studentObj?.name || 'Student';
-                    const doc = job.documentId;
+                    const doc =
+                      (Array.isArray(job.documentIds) && job.documentIds[0]) || job.documentId;
+                    const extraDocs = Array.isArray(job.documentIds)
+                      ? Math.max(0, job.documentIds.length - 1)
+                      : 0;
                     const vendorNet = job.pricing?.vendorAmount ?? job.pricing?.total;
 
                     return (
-                      <tr key={job._id} className="hover:bg-slate-50 transition-colors">
+                      <tr
+                        key={job._id}
+                        onClick={() => navigate(`/vendor/orders/${job._id}`)}
+                        className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                      >
                         <td className="py-3 px-4 font-mono font-bold text-blue-600">
                           {job.publicToken}
                         </td>
                         <td className="py-3 px-4 font-semibold text-slate-900">{customerName}</td>
                         <td className="py-3 px-4 text-slate-600">
-                          <span className="font-medium text-slate-800 truncate max-w-[160px] inline-block">
+                          <span className="font-medium text-slate-800 truncate max-w-[160px] inline-block align-bottom">
                             {doc?.originalName || 'Document.pdf'}
                           </span>
+                          {extraDocs > 0 && (
+                            <span className="ml-1 text-[10px] font-bold text-blue-600">
+                              +{extraDocs}
+                            </span>
+                          )}
                           <div className="text-[11px] text-slate-400">
                             {job.printConfig?.totalPages} pages × {job.printConfig?.copies} copy
                           </div>

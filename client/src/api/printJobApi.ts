@@ -6,7 +6,13 @@ export const printJobApi = {
     apiClient.post<{ data: { printJob: PrintJob } }>('/print-jobs', data),
 
   getMyJobs: (params?: { status?: string; page?: number; limit?: number }) =>
-    apiClient.get<{ data: { jobs: PrintJob[]; total: number } }>('/print-jobs', { params }),
+    apiClient.get<{
+      data: {
+        jobs: PrintJob[];
+        total: number;
+        stats?: { total: number; active: number; completed: number };
+      };
+    }>('/print-jobs', { params }),
 
   getById: (id: string) =>
     apiClient.get<{ data: { job: PrintJob; documentUrl?: string } }>(`/print-jobs/${id}`),

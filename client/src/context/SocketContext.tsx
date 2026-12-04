@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
+import { getAccessToken } from '../utils/authStorage';
 
 interface SocketContextType {
   socket: Socket | null;
@@ -32,7 +33,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const newSocket = io(backendUrl, {
       withCredentials: true,
-      auth: { userId: user._id, role: user.role },
+      auth: (cb) => {
+        cb({
+          token: getAccessToken() || undefined,
+          userId: user._id,
+          role: user.role,
+        });
+      },
       transports: ['websocket', 'polling'],
       // Reconnection settings
       reconnection: true,

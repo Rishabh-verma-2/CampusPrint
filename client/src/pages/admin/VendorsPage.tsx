@@ -6,7 +6,6 @@ import {
   RefreshCw,
   Eye,
   Power,
-  X,
   Plus,
   Copy,
   Check,
@@ -17,6 +16,8 @@ import { toast } from 'sonner';
 import { adminApi } from '../../api/adminApi';
 import { AvailabilityBadge, Skeleton, Spinner } from '../../components/ui';
 import { AdminErrorState } from '../../components/admin/AdminErrorState';
+import { Modal } from '../../components/common/Modal';
+import { copyToClipboard } from '../../utils/clipboard';
 
 const VendorsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -55,18 +56,26 @@ const VendorsPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  const handleCopy = (text: string, field: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(field);
-    toast.success(`Copied ${field} to clipboard`);
-    setTimeout(() => setCopiedField(null), 2000);
+  const handleCopy = async (text: string, field: string) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedField(field);
+      toast.success(`Copied ${field} to clipboard`);
+      setTimeout(() => setCopiedField(null), 2000);
+    } else {
+      toast.error('Unable to copy automatically — please select and copy');
+    }
   };
 
-  const copyAllCredentials = () => {
+  const copyAllCredentials = async () => {
     if (!createdCredentials) return;
     const fullText = `=== CampusPrint Vendor Portal Credentials ===\nShop Name: ${createdCredentials.shopName}\nOwner: ${createdCredentials.ownerName}\nLogin Email: ${createdCredentials.email}\nPhone: ${createdCredentials.phone}\nPassword: ${createdCredentials.password}\nPortal URL: ${window.location.origin}${createdCredentials.loginUrl}\n=============================================`;
-    navigator.clipboard.writeText(fullText);
-    toast.success('All vendor login credentials copied to clipboard');
+    const ok = await copyToClipboard(fullText);
+    if (ok) {
+      toast.success('All vendor login credentials copied to clipboard');
+    } else {
+      toast.error('Unable to copy automatically — please select and copy');
+    }
   };
 
   const {
@@ -465,608 +474,585 @@ const VendorsPage: React.FC = () => {
       )}
 
       {/* Status Confirmation Modal */}
-      {confirmToggle && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setConfirmToggle(null);
-          }}
-        >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-sm w-full p-5 space-y-4 text-left">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                {confirmToggle.newStatus === 'SUSPENDED' ? 'Suspend Print Store?' : 'Activate Print Store?'}
-              </h3>
-              <p className="text-xs text-slate-600 mt-1">
-                Are you sure you want to mark <strong>{confirmToggle.shopName}</strong> as{' '}
-                <span className="font-semibold">{confirmToggle.newStatus}</span>?
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmToggle(null)}
-                className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={toggleStatusMutation.isPending}
-                onClick={() =>
-                  toggleStatusMutation.mutate({
-                    id: confirmToggle.id,
-                    status: confirmToggle.newStatus,
-                  })
-                }
-                className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 ${
-                  confirmToggle.newStatus === 'SUSPENDED'
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
-                }`}
-              >
-                {toggleStatusMutation.isPending && <Spinner size="sm" />}
-                <span>Confirm</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Modal
+        isOpen={Boolean(confirmToggle)}
+        onClose={() => setConfirmToggle(null)}
+        size="sm"
+        title={
+          confirmToggle?.newStatus === 'SUSPENDED'
+            ? 'Suspend Print Store?'
+            : 'Activate Print Store?'
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setConfirmToggle(null)}
+              className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={toggleStatusMutation.isPending || !confirmToggle}
+              onClick={() => {
+                if (!confirmToggle) return;
+                toggleStatusMutation.mutate({
+                  id: confirmToggle.id,
+                  status: confirmToggle.newStatus,
+                });
+              }}
+              className={`px-3.5 py-2 rounded-lg text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer ${
+                confirmToggle?.newStatus === 'SUSPENDED'
+                  ? 'bg-rose-600 hover:bg-rose-700'
+                  : 'bg-emerald-600 hover:bg-emerald-700'
+              }`}
+            >
+              {toggleStatusMutation.isPending && <Spinner size="sm" />}
+              <span>Confirm</span>
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-slate-600 leading-relaxed">
+          Are you sure you want to mark <strong>{confirmToggle?.shopName}</strong> as{' '}
+          <span className="font-semibold">{confirmToggle?.newStatus}</span>?
+        </p>
+      </Modal>
 
       {/* Add / Generate Vendor Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
-            onClick={() => setIsAddModalOpen(false)}
-          />
-          <div className="flex min-h-full items-center justify-center p-4">
-            <div className="relative w-full max-w-lg max-h-[90dvh] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden animate-fade-in text-left">
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50 flex-shrink-0">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Generate Campus Vendor</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Create and activate a new print store for Parul University Main Campus
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  <X size={16} />
-                </button>
-              </div>
+      <Modal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        size="lg"
+        title="Generate Campus Vendor"
+        subtitle="Create and activate a new print store for Parul University Main Campus"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(false)}
+              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="add-vendor-form"
+              disabled={createVendorMutation.isPending}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-colors shadow-xs inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              {createVendorMutation.isPending ? <Spinner size="sm" /> : <Plus size={14} />}
+              <span>Generate Vendor Store</span>
+            </button>
+          </>
+        }
+      >
+        <form
+          id="add-vendor-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            createVendorMutation.mutate(newVendorData);
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Store / Shop Name <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Parul Central Xerox & Stationery"
+              value={newVendorData.shopName}
+              onChange={(e) =>
+                setNewVendorData({ ...newVendorData, shopName: e.target.value })
+              }
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createVendorMutation.mutate(newVendorData);
-                }}
-                className="p-5 space-y-4 overflow-y-auto flex-1"
-              >
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Store / Shop Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Parul Central Xerox & Stationery"
-                    value={newVendorData.shopName}
-                    onChange={(e) =>
-                      setNewVendorData({ ...newVendorData, shopName: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Owner / Manager Name <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Ramesh Patel"
+                value={newVendorData.ownerName}
+                onChange={(e) =>
+                  setNewVendorData({ ...newVendorData, ownerName: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Owner / Manager Name <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Ramesh Patel"
-                      value={newVendorData.ownerName}
-                      onChange={(e) =>
-                        setNewVendorData({ ...newVendorData, ownerName: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Phone Number <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="e.g. 9876543210"
-                      value={newVendorData.phone}
-                      onChange={(e) =>
-                        setNewVendorData({ ...newVendorData, phone: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Email Address (Optional)
-                    </label>
-                    <input
-                      type="email"
-                      placeholder="Auto-generated if blank"
-                      value={newVendorData.email}
-                      onChange={(e) =>
-                        setNewVendorData({ ...newVendorData, email: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Portal Password (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Auto-generated if blank"
-                      value={newVendorData.password}
-                      onChange={(e) =>
-                        setNewVendorData({ ...newVendorData, password: e.target.value })
-                      }
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
-                    />
-                  </div>
-                </div>
-
-                <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl flex items-start gap-2.5">
-                  <Key size={16} className="text-blue-600 flex-shrink-0 mt-0.5" />
-                  <div className="text-[11px] text-blue-900 leading-relaxed">
-                    <span className="font-semibold">Auto-Generated Credentials:</span> Login ID and password will be generated for the Vendor Portal (<code className="text-blue-800 bg-blue-100 px-1 py-0.5 rounded font-mono text-[10px]">/vendor/login</code>) and displayed for copying upon save.
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Campus Location / Address <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Ground Floor, Student Activity Centre, Main Campus"
-                    value={newVendorData.address}
-                    onChange={(e) =>
-                      setNewVendorData({ ...newVendorData, address: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-                  <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                    Print Pricing Tiers
-                  </h4>
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        B&amp;W / Page (₹)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="0.5"
-                        required
-                        value={newVendorData.bwPerPage}
-                        onChange={(e) =>
-                          setNewVendorData({
-                            ...newVendorData,
-                            bwPerPage: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Color / Page (₹)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="1"
-                        required
-                        value={newVendorData.colorPerPage}
-                        onChange={(e) =>
-                          setNewVendorData({
-                            ...newVendorData,
-                            colorPerPage: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-mono"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                        Duplex Disc. (₹)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.25"
-                        min="0"
-                        value={newVendorData.duplexDiscount}
-                        onChange={(e) =>
-                          setNewVendorData({
-                            ...newVendorData,
-                            duplexDiscount: Number(e.target.value),
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-mono"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Opens At
-                    </label>
-                    <input
-                      type="time"
-                      value={newVendorData.openTime}
-                      onChange={(e) =>
-                        setNewVendorData({ ...newVendorData, openTime: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Closes At
-                    </label>
-                    <input
-                      type="time"
-                      value={newVendorData.closeTime}
-                      onChange={(e) =>
-                        setNewVendorData({ ...newVendorData, closeTime: e.target.value })
-                      }
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsAddModalOpen(false)}
-                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={createVendorMutation.isPending}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl transition-colors shadow-xs inline-flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {createVendorMutation.isPending ? <Spinner /> : <Plus size={14} />}
-                    <span>Generate Vendor Store</span>
-                  </button>
-                </div>
-              </form>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Phone Number <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="tel"
+                required
+                placeholder="e.g. 9876543210"
+                value={newVendorData.phone}
+                onChange={(e) =>
+                  setNewVendorData({ ...newVendorData, phone: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
+              />
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Vendor Details Slide-Out Drawer */}
-      {selectedVendor && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div
-            className="absolute inset-0 bg-slate-900/30 backdrop-blur-xs transition-opacity"
-            onClick={() => setSelectedVendor(null)}
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Email Address (Optional)
+              </label>
+              <input
+                type="email"
+                placeholder="Auto-generated if blank"
+                value={newVendorData.email}
+                onChange={(e) =>
+                  setNewVendorData({ ...newVendorData, email: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
 
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-4 sm:pl-10">
-            <div className="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {selectedVendor.shopName}
-                  </h3>
-                  <p className="text-xs text-slate-500">Parul University Print Store</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedVendor(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  <X size={16} />
-                </button>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Portal Password (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="Auto-generated if blank"
+                value={newVendorData.password}
+                onChange={(e) =>
+                  setNewVendorData({ ...newVendorData, password: e.target.value })
+                }
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl flex items-start gap-2.5">
+            <Key size={16} className="text-blue-600 flex-shrink-0 mt-0.5" />
+            <div className="text-[11px] text-blue-900 leading-relaxed">
+              <span className="font-semibold">Auto-Generated Credentials:</span> Login ID and password will be generated for the Vendor Portal (<code className="text-blue-800 bg-blue-100 px-1 py-0.5 rounded font-mono text-[10px]">/vendor/login</code>) and displayed for copying upon save.
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Campus Location / Address <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Ground Floor, Student Activity Centre, Main Campus"
+              value={newVendorData.address}
+              onChange={(e) =>
+                setNewVendorData({ ...newVendorData, address: e.target.value })
+              }
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              Print Pricing Tiers
+            </h4>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  B&amp;W / Page (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  required
+                  value={newVendorData.bwPerPage}
+                  onChange={(e) =>
+                    setNewVendorData({
+                      ...newVendorData,
+                      bwPerPage: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-mono"
+                />
               </div>
 
-              <div className="p-5 overflow-y-auto flex-1 space-y-5 text-xs">
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Status</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        selectedVendor.status === 'ACTIVE'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-rose-50 text-rose-700 border border-rose-200'
-                      }`}
-                    >
-                      {selectedVendor.status}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Store Front</span>
-                    <AvailabilityBadge availability={selectedVendor.availability || 'OPEN'} />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Owner</span>
-                    <span className="font-medium text-slate-900">{selectedVendor.ownerName}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">Phone</span>
-                    <span className="font-mono text-slate-900">{selectedVendor.phone}</span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-700">Campus Location</span>
-                    <span className="text-right text-slate-700 max-w-[200px]">
-                      {selectedVendor.address}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 font-bold text-blue-900 text-xs">
-                      <Key size={14} className="text-blue-600" />
-                      <span>Vendor Portal Credentials</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 flex-shrink-0">Login Email:</span>
-                      <span className="font-mono font-medium text-slate-900 select-all truncate text-right">
-                        {selectedVendor.userId?.email || `vendor.${selectedVendor.shopName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)}.${selectedVendor.phone.slice(-4)}@campusprint.in`}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 flex-shrink-0">Login Phone:</span>
-                      <span className="font-mono font-medium text-slate-900 select-all">
-                        {selectedVendor.phone}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-blue-100 flex items-center justify-end">
-                    <button
-                      type="button"
-                      onClick={() => viewCredentialsMutation.mutate(selectedVendor._id)}
-                      disabled={viewCredentialsMutation.isPending}
-                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
-                    >
-                      <Eye size={13} />
-                      <span>{viewCredentialsMutation.isPending ? 'Loading...' : 'View Credentials & Password'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
-                    Operating Hours
-                  </span>
-                  <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1.5">
-                    <div className="flex justify-between text-slate-700">
-                      <span>Daily Schedule:</span>
-                      <span className="font-semibold text-slate-900">
-                        {selectedVendor.operatingHours?.open || '08:30'} -{' '}
-                        {selectedVendor.operatingHours?.close || '20:00'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
-                    Printing Rates
-                  </span>
-                  <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
-                    <div className="flex justify-between text-slate-700">
-                      <span>Black &amp; White per page:</span>
-                      <span className="font-bold text-slate-900">
-                        ₹{selectedVendor.pricing?.bwPerPage ?? 1.5}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-slate-700">
-                      <span>Color per page:</span>
-                      <span className="font-bold text-slate-900">
-                        ₹{selectedVendor.pricing?.colorPerPage ?? 5}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-slate-700">
-                      <span>Duplex Discount:</span>
-                      <span className="text-slate-900">
-                        ₹{selectedVendor.pricing?.duplexDiscount ?? 0}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
-                    Store Analytics
-                  </span>
-                  <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
-                    <div className="flex justify-between text-slate-700">
-                      <span>Lifetime Orders:</span>
-                      <span className="font-bold text-slate-900">
-                        {selectedVendor.ordersCount ?? 0}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-slate-700">
-                      <span>Total Revenue Generated:</span>
-                      <span className="font-bold font-mono text-emerald-600">
-                        ₹{(selectedVendor.revenue ?? 0).toFixed(0)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Color / Page (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  required
+                  value={newVendorData.colorPerPage}
+                  onChange={(e) =>
+                    setNewVendorData({
+                      ...newVendorData,
+                      colorPerPage: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-mono"
+                />
               </div>
 
-              <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setSelectedVendor(null)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-xl transition-colors"
-                >
-                  Close
-                </button>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                  Duplex Disc. (₹)
+                </label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  value={newVendorData.duplexDiscount}
+                  onChange={(e) =>
+                    setNewVendorData({
+                      ...newVendorData,
+                      duplexDiscount: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white font-mono"
+                />
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Vendor Credentials Modal */}
-      {createdCredentials && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden animate-scale-in">
-            <div className="p-5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
-                  <Key size={18} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm">
-                    Vendor Portal Login Credentials
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Use these credentials to sign into the Vendor Portal
-                  </p>
-                </div>
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Opens At
+              </label>
+              <input
+                type="time"
+                value={newVendorData.openTime}
+                onChange={(e) =>
+                  setNewVendorData({ ...newVendorData, openTime: e.target.value })
+                }
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Closes At
+              </label>
+              <input
+                type="time"
+                value={newVendorData.closeTime}
+                onChange={(e) =>
+                  setNewVendorData({ ...newVendorData, closeTime: e.target.value })
+                }
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
+              />
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Vendor Details Modal */}
+      <Modal
+        isOpen={Boolean(selectedVendor)}
+        onClose={() => setSelectedVendor(null)}
+        size="lg"
+        title={selectedVendor?.shopName || 'Vendor Details'}
+        subtitle="Parul University Print Store"
+        headerExtra={
+          selectedVendor ? (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                selectedVendor.status === 'ACTIVE'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : 'bg-rose-50 text-rose-700 border border-rose-200'
+              }`}
+            >
+              {selectedVendor.status}
+            </span>
+          ) : undefined
+        }
+        footer={
+          selectedVendor ? (
+            <div className="w-full flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setCreatedCredentials(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                onClick={() => {
+                  const nextStatus = selectedVendor.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                  setConfirmToggle({
+                    id: selectedVendor._id,
+                    shopName: selectedVendor.shopName,
+                    newStatus: nextStatus,
+                  });
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                  selectedVendor.status === 'ACTIVE'
+                    ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                }`}
               >
-                <X size={16} />
+                <Power size={13} />
+                <span>{selectedVendor.status === 'ACTIVE' ? 'Suspend Store' : 'Activate Store'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedVendor(null)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Close
               </button>
             </div>
-
-            <div className="p-5 space-y-4">
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
-                <div className="text-xs font-bold text-slate-800">{createdCredentials.shopName}</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">Manager: {createdCredentials.ownerName}</div>
+          ) : undefined
+        }
+      >
+        {selectedVendor && (
+          <div className="space-y-5 text-xs">
+            {/* Store Overview */}
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-600">Store Front</span>
+                <AvailabilityBadge availability={selectedVendor.availability || 'OPEN'} />
               </div>
-
-              <div className="space-y-3">
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                      Login Email
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(createdCredentials.email, 'email')}
-                      className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedField === 'email' ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                      <span>{copiedField === 'email' ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                  <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 break-all select-all">
-                    {createdCredentials.email}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                      Login Phone Number
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(createdCredentials.phone, 'phone')}
-                      className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedField === 'phone' ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                      <span>{copiedField === 'phone' ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                  <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 select-all">
-                    {createdCredentials.phone}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                      Password
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff size={12} /> : <Eye size={12} />}
-                        <span>{showPassword ? 'Hide' : 'Show'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(createdCredentials.password, 'password')}
-                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedField === 'password' ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
-                        <span>{copiedField === 'password' ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-blue-700 select-all">
-                    {showPassword ? createdCredentials.password : '••••••••••••'}
-                  </div>
-                </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-600">Owner / Manager</span>
+                <span className="font-semibold text-slate-900">{selectedVendor.ownerName}</span>
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-600">Phone</span>
+                <span className="font-mono text-slate-900">{selectedVendor.phone}</span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="font-semibold text-slate-600 flex-shrink-0">Campus Location</span>
+                <span className="text-right text-slate-700 break-words">
+                  {selectedVendor.address}
+                </span>
+              </div>
+            </div>
 
-              <div className="pt-2 flex flex-col gap-2">
+            {/* Credentials Card */}
+            <div className="p-4 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-bold text-blue-900 text-xs">
+                  <Key size={14} className="text-blue-600" />
+                  <span>Vendor Portal Credentials</span>
+                </div>
                 <button
                   type="button"
-                  onClick={copyAllCredentials}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  onClick={() => viewCredentialsMutation.mutate(selectedVendor._id)}
+                  disabled={viewCredentialsMutation.isPending}
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-semibold transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
                 >
-                  <Copy size={14} />
-                  <span>Copy Complete Login Details</span>
+                  <Eye size={12} />
+                  <span>{viewCredentialsMutation.isPending ? 'Loading...' : 'View Password'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setCreatedCredentials(null)}
-                  className="w-full py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Close
-                </button>
+              </div>
+
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 flex-shrink-0">Login Email:</span>
+                  <span className="font-mono font-medium text-slate-900 select-all break-all text-right">
+                    {selectedVendor.userId?.email ||
+                      `vendor.${selectedVendor.shopName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)}.${selectedVendor.phone.slice(-4)}@campusprint.in`}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 flex-shrink-0">Login Phone:</span>
+                  <span className="font-mono font-medium text-slate-900 select-all">
+                    {selectedVendor.phone}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Schedule, Pricing & Analytics Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
+                  Printing Rates
+                </span>
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div className="flex justify-between text-slate-700">
+                    <span>B&amp;W / page</span>
+                    <span className="font-bold font-mono text-slate-900">
+                      ₹{selectedVendor.pricing?.bwPerPage ?? 1.5}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-700">
+                    <span>Color / page</span>
+                    <span className="font-bold font-mono text-slate-900">
+                      ₹{selectedVendor.pricing?.colorPerPage ?? 5}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-700">
+                    <span>Duplex Discount</span>
+                    <span className="font-mono text-slate-900">
+                      ₹{selectedVendor.pricing?.duplexDiscount ?? 0}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
+                  Schedule &amp; Performance
+                </span>
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div className="flex justify-between text-slate-700">
+                    <span>Hours</span>
+                    <span className="font-semibold text-slate-900">
+                      {selectedVendor.operatingHours?.open || '08:30'} –{' '}
+                      {selectedVendor.operatingHours?.close || '20:00'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-700">
+                    <span>Lifetime Orders</span>
+                    <span className="font-bold font-mono text-slate-900">
+                      {selectedVendor.ordersCount ?? 0}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-slate-700">
+                    <span>Total Revenue</span>
+                    <span className="font-bold font-mono text-emerald-600">
+                      ₹{(selectedVendor.revenue ?? 0).toFixed(0)}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      {/* Vendor Credentials Modal */}
+      <Modal
+        isOpen={Boolean(createdCredentials)}
+        onClose={() => setCreatedCredentials(null)}
+        size="md"
+        title="Vendor Portal Login Credentials"
+        subtitle="Use these credentials to sign into the Vendor Portal"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+            <Key size={18} />
+          </div>
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCreatedCredentials(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={copyAllCredentials}
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+            >
+              <Copy size={14} />
+              <span>Copy All Details</span>
+            </button>
+          </>
+        }
+      >
+        {createdCredentials && (
+          <div className="space-y-4">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <div className="text-xs font-bold text-slate-800">{createdCredentials.shopName}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Manager: {createdCredentials.ownerName}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                    Login Email
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(createdCredentials.email, 'email')}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedField === 'email' ? (
+                      <Check size={12} className="text-emerald-600" />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                    <span>{copiedField === 'email' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 break-all select-all">
+                  {createdCredentials.email}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                    Login Phone Number
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(createdCredentials.phone, 'phone')}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedField === 'phone' ? (
+                      <Check size={12} className="text-emerald-600" />
+                    ) : (
+                      <Copy size={12} />
+                    )}
+                    <span>{copiedField === 'phone' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+                <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 select-all">
+                  {createdCredentials.phone}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                    Password
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff size={12} /> : <Eye size={12} />}
+                      <span>{showPassword ? 'Hide' : 'Show'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(createdCredentials.password, 'password')}
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedField === 'password' ? (
+                        <Check size={12} className="text-emerald-600" />
+                      ) : (
+                        <Copy size={12} />
+                      )}
+                      <span>{copiedField === 'password' ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-blue-700 select-all break-all">
+                  {showPassword ? createdCredentials.password : '••••••••••••'}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

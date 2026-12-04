@@ -15,6 +15,7 @@ import {
   LogOut,
   Menu,
   X,
+  LayoutGrid,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { BrandLogo } from '../components/common/BrandLogo';
@@ -57,6 +58,13 @@ const navGroups = [
   },
 ];
 
+const mobileBottomTabs = [
+  { to: '/admin', icon: LayoutDashboard, label: 'Home', end: true },
+  { to: '/admin/orders', icon: ListOrdered, label: 'Orders', end: false },
+  { to: '/admin/vendors', icon: Store, label: 'Vendors', end: false },
+  { to: '/admin/students', icon: Users, label: 'Students', end: false },
+];
+
 const AdminLayout: React.FC = () => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -70,9 +78,9 @@ const AdminLayout: React.FC = () => {
   const initial = user?.name ? user.name.charAt(0).toUpperCase() : 'A';
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row text-slate-900 selection:bg-blue-100 selection:text-blue-900 text-left">
+    <div className="h-dvh overflow-hidden bg-slate-50 flex flex-col md:flex-row text-slate-900 selection:bg-blue-100 selection:text-blue-900 text-left">
       {/* ─── Mobile Header ─────────────────────────────────────────────────── */}
-      <header className="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-2xs">
+      <header className="md:hidden flex-shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between z-30 shadow-2xs">
         <BrandLogo
           size="sm"
           subtitle={<span className="text-[10px] text-slate-500 font-medium">Parul University Admin</span>}
@@ -98,7 +106,7 @@ const AdminLayout: React.FC = () => {
 
       {/* ─── Sidebar ───────────────────────────────────────────────────────── */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 md:z-20 w-64 h-dvh bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
+        className={`fixed md:static md:flex-shrink-0 top-0 bottom-0 left-0 z-50 md:z-20 w-64 h-dvh bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
@@ -172,12 +180,49 @@ const AdminLayout: React.FC = () => {
         </div>
       </aside>
 
-      {/* ─── Main Content Canvas ───────────────────────────────────────────── */}
-      <div className="flex-1 md:pl-64 flex flex-col min-w-0">
-        <main className="flex-1 overflow-x-hidden p-4 sm:p-6 md:p-8 max-w-7xl mx-auto w-full">
-          <Outlet />
+      {/* ─── Main Content Canvas (Scrolls independently from fixed bars) ─── */}
+      <div className="flex-1 min-h-0 flex flex-col min-w-0">
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+          <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto w-full">
+            <Outlet />
+          </div>
         </main>
       </div>
+
+      {/* ─── Mobile Bottom Quick-Access Bar ────────────────────────────────── */}
+      <nav
+        aria-label="Admin quick navigation"
+        className="md:hidden flex-shrink-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg"
+      >
+        <div className="grid grid-cols-5 h-16 px-1">
+          {mobileBottomTabs.map(({ to, icon: Icon, label, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              onClick={() => setMobileOpen(false)}
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors ${
+                  isActive ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
+                }`
+              }
+            >
+              <Icon size={18} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            className={`flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+              mobileOpen ? 'text-blue-600' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <LayoutGrid size={18} />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 };

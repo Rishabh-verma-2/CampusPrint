@@ -2,19 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Store,
-  User,
-  Phone,
-  Mail,
-  MapPin,
   Clock,
   Save,
-  CheckCircle2,
   Building,
   ShieldCheck,
-  Calendar,
 } from 'lucide-react';
 import { vendorApi } from '../../api/vendorApi';
-import { Spinner } from '../../components/ui';
+import { Spinner, ErrorState } from '../../components/ui';
 import { toast } from 'sonner';
 
 const DAYS_MAP = [
@@ -30,7 +24,7 @@ const DAYS_MAP = [
 const ProfilePage: React.FC = () => {
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['vendorProfile'],
     queryFn: () => vendorApi.getProfile().then((r) => r.data.data),
   });
@@ -94,6 +88,16 @@ const ProfilePage: React.FC = () => {
     }
   };
 
+  const availMutation = useMutation({
+    mutationFn: (av: string) => vendorApi.updateAvailability(av),
+    onSuccess: (_, nextAv) => {
+      qc.invalidateQueries({ queryKey: ['vendorProfile'] });
+      qc.invalidateQueries({ queryKey: ['vendorDashboard'] });
+      toast.success(`Store marked ${nextAv === 'UNAVAILABLE' ? 'Busy' : nextAv}`);
+    },
+    onError: () => toast.error('Failed to update availability'),
+  });
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -101,6 +105,12 @@ const ProfilePage: React.FC = () => {
       </div>
     );
   }
+
+  if (error) {
+    return <ErrorState message="Unable to load shop profile." onRetry={() => refetch()} />;
+  }
+
+  const availability = vendor?.availability || 'CLOSED';
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-in text-left pb-12">
@@ -115,7 +125,29 @@ const ProfilePage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+            {[
+              { value: 'OPEN', label: 'Open', activeClass: 'bg-emerald-600 text-white' },
+              { value: 'UNAVAILABLE', label: 'Busy', activeClass: 'bg-amber-500 text-white' },
+              { value: 'CLOSED', label: 'Closed', activeClass: 'bg-rose-600 text-white' },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={availMutation.isPending}
+                onClick={() => availMutation.mutate(opt.value)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  availability === opt.value
+                    ? `${opt.activeClass} shadow-xs`
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <span className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-semibold border border-blue-200 flex items-center gap-1.5">
             <ShieldCheck size={14} />
             <span>Verified Campus Partner</span>

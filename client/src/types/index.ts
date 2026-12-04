@@ -100,6 +100,7 @@ export interface PrintJob {
   readyAt?: string;
   collectedAt?: string;
   cancelledAt?: string;
+  problemNote?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -17,6 +17,7 @@ import { PrintJobStateMachine } from '../services/PrintJobStateMachine';
 import { TokenService } from '../services/TokenService';
 import { NotificationService } from '../services/NotificationService';
 import { getIO } from '../sockets/socketManager';
+import { purgeJobDocuments } from '../utils/documentCleanup';
 import { PrintJobStatus } from '../types';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -207,18 +208,38 @@ export const getMyPrintJobs = asyncHandler(async (req: AuthRequest, res: Respons
   const filter: Record<string, unknown> = { studentId: req.user!._id };
   if (status) filter.status = status;
 
-  const jobs = await PrintJob.find(filter)
-    .populate('documentId', 'originalName fileSize pageCount')
-    .populate('documentIds', 'originalName fileSize pageCount')
-    .populate('vendorId', 'shopName address')
-    .sort({ createdAt: -1 })
-    .skip((Number(page) - 1) * Number(limit))
-    .limit(Number(limit))
-    .lean();
+  const studentObjectId = req.user!._id;
+  const activeStatuses = ['PAYMENT_PENDING', 'PAID', 'QUEUED', 'ACCEPTED', 'PRINTING', 'READY'] as const;
 
-  const total = await PrintJob.countDocuments(filter);
+  const [jobs, total, statsTotal, statsActive, statsCompleted] = await Promise.all([
+    PrintJob.find(filter)
+      .populate('documentId', 'originalName fileSize pageCount')
+      .populate('documentIds', 'originalName fileSize pageCount')
+      .populate('vendorId', 'shopName address')
+      .sort({ createdAt: -1 })
+      .skip((Number(page) - 1) * Number(limit))
+      .limit(Number(limit))
+      .lean(),
+    PrintJob.countDocuments(filter),
+    PrintJob.countDocuments({ studentId: studentObjectId }),
+    PrintJob.countDocuments({ studentId: studentObjectId, status: { $in: activeStatuses } }),
+    PrintJob.countDocuments({ studentId: studentObjectId, status: 'COLLECTED' }),
+  ]);
 
-  res.json({ success: true, data: { jobs, total, page: Number(page), limit: Number(limit) } });
+  res.json({
+    success: true,
+    data: {
+      jobs,
+      total,
+      page: Number(page),
+      limit: Number(limit),
+      stats: {
+        total: statsTotal,
+        active: statsActive,
+        completed: statsCompleted,
+      },
+    },
+  });
 });
 
 // ─── Get Single Print Job ─────────────────────────────────────────────────────
@@ -496,55 +517,8 @@ export const collectPrintJob = asyncHandler(async (req: AuthRequest, res: Respon
   await job.save();
 
   // ─── Clean up document from Database & Cloudinary ─────────────────────────
-  // Permanently delete PDF files from Cloudinary and remove Document records from DB
-  const docIdsToClean: string[] = [];
-  if (job.documentId) {
-    const dId = (job.documentId as any)?._id || job.documentId;
-    docIdsToClean.push(dId.toString());
-  }
-  if (job.originalDocumentId) {
-    const oId = (job.originalDocumentId as any)?._id || job.originalDocumentId;
-    if (oId && !docIdsToClean.includes(oId.toString())) {
-      docIdsToClean.push(oId.toString());
-    }
-  }
-  if (Array.isArray(job.documentIds) && job.documentIds.length > 0) {
-    for (const d of job.documentIds) {
-      const dId = (d as any)?._id || d;
-      if (dId && !docIdsToClean.includes(dId.toString())) {
-        docIdsToClean.push(dId.toString());
-      }
-    }
-  }
-
-  for (const docId of docIdsToClean) {
-    try {
-      const doc = await DocumentModel.findById(docId);
-      if (doc) {
-        // Check if any other non-collected job is still using this document
-        const otherActiveJob = await PrintJob.findOne({
-          _id: { $ne: job._id },
-          status: { $nin: ['COLLECTED', 'CANCELLED', 'FAILED'] },
-          $or: [
-            { documentId: doc._id },
-            { documentIds: doc._id },
-            { originalDocumentId: doc._id },
-          ],
-        });
-
-        if (!otherActiveJob) {
-          console.log(`[Collect] Permanently deleting PDF from ${doc.storageProvider}: ${doc.storageKey}`);
-          await StorageService.delete(doc.storageKey, doc.storageProvider);
-          await DocumentModel.findByIdAndDelete(doc._id);
-          console.log(`[Collect] Document record ${doc._id} permanently deleted from DB`);
-        } else {
-          console.log(`[Collect] Document ${doc._id} is still in use by job ${otherActiveJob.publicToken}`);
-        }
-      }
-    } catch (err: any) {
-      console.warn(`[Collect] Non-fatal error deleting document ${docId}:`, err?.message);
-    }
-  }
+  // Permanently delete PDF files from storage and remove Document records while keeping filename snapshots
+  await purgeJobDocuments(job);
 
   const vId = getCleanId(job.vendorId);
   const sId = getCleanId(job.studentId);

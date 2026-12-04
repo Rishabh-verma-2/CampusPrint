@@ -76,8 +76,17 @@ const initSocket = (server) => {
     // ─── Authentication middleware for Socket.IO ──────────────────────────────
     // Runs before every connection. Verifies JWT and attaches user data.
     io.use(async (socket, next) => {
-        const token = socket.handshake.auth?.token ||
+        let token = socket.handshake.auth?.token ||
             socket.handshake.query?.token;
+        if (!token && socket.handshake.headers.cookie) {
+            const match = socket.handshake.headers.cookie
+                .split(';')
+                .map((c) => c.trim())
+                .find((c) => c.startsWith('accessToken='));
+            if (match) {
+                token = decodeURIComponent(match.slice('accessToken='.length));
+            }
+        }
         if (!token) {
             // Allow unauthenticated connections — they won't join any private rooms
             return next();

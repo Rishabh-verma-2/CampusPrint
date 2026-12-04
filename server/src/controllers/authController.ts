@@ -19,14 +19,24 @@ const generateTokens = (userId: string, role: string, email?: string) => {
   return { accessToken, refreshToken };
 };
 
-const getCookieOptions = (): import('express').CookieOptions => ({
-  httpOnly: true,
-  secure: env.isProd(),
-  sameSite: env.isProd() ? 'none' : 'lax',
-});
+const getCookieOptions = (req?: AuthRequest): import('express').CookieOptions => {
+  const isHttps =
+    env.isProd() ||
+    Boolean(req?.secure || req?.get('x-forwarded-proto') === 'https');
+  return {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? 'none' : 'lax',
+  };
+};
 
-const setTokenCookies = (res: Response, accessToken: string, refreshToken: string) => {
-  const options = getCookieOptions();
+const setTokenCookies = (
+  res: Response,
+  accessToken: string,
+  refreshToken: string,
+  req?: AuthRequest
+) => {
+  const options = getCookieOptions(req);
   res.cookie('accessToken', accessToken, {
     ...options,
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
@@ -68,7 +78,7 @@ export const register = asyncHandler(async (req: AuthRequest, res: Response) => 
 
   const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.email);
   await User.findByIdAndUpdate(user._id, { refreshToken });
-  setTokenCookies(res, accessToken, refreshToken);
+  setTokenCookies(res, accessToken, refreshToken, req);
 
   res.status(201).json({
     success: true,
@@ -81,6 +91,8 @@ export const register = asyncHandler(async (req: AuthRequest, res: Response) => 
         role: user.role,
         avatar: user.avatar,
       },
+      accessToken,
+      refreshToken,
     },
   });
 });
@@ -147,7 +159,7 @@ export const studentQuickAccess = asyncHandler(async (req: AuthRequest, res: Res
 
     const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.email);
     await User.findByIdAndUpdate(user._id, { refreshToken });
-    setTokenCookies(res, accessToken, refreshToken);
+    setTokenCookies(res, accessToken, refreshToken, req);
 
     return res.json({
       success: true,
@@ -160,6 +172,8 @@ export const studentQuickAccess = asyncHandler(async (req: AuthRequest, res: Res
           enrollmentNumber: user.enrollmentNumber || (isEnrollment ? digitsOnly : ''),
           role: user.role,
         },
+        accessToken,
+        refreshToken,
         isReturning: true,
       },
     });
@@ -203,7 +217,7 @@ export const studentQuickAccess = asyncHandler(async (req: AuthRequest, res: Res
 
   const { accessToken, refreshToken } = generateTokens(newUser._id.toString(), newUser.role, newUser.email);
   await User.findByIdAndUpdate(newUser._id, { refreshToken });
-  setTokenCookies(res, accessToken, refreshToken);
+  setTokenCookies(res, accessToken, refreshToken, req);
 
   return res.status(201).json({
     success: true,
@@ -216,6 +230,8 @@ export const studentQuickAccess = asyncHandler(async (req: AuthRequest, res: Res
         enrollmentNumber: newUser.enrollmentNumber || '',
         role: newUser.role,
       },
+      accessToken,
+      refreshToken,
       isReturning: false,
     },
   });
@@ -259,7 +275,7 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
 
     const { accessToken, refreshToken } = generateTokens(adminUser._id.toString(), adminUser.role, adminUser.email);
     await User.findByIdAndUpdate(adminUser._id, { refreshToken });
-    setTokenCookies(res, accessToken, refreshToken);
+    setTokenCookies(res, accessToken, refreshToken, req);
 
     return res.json({
       success: true,
@@ -274,6 +290,8 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
           universityId: adminUser.universityId,
           campusId: adminUser.campusId,
         },
+        accessToken,
+        refreshToken,
       },
     });
   }
@@ -293,7 +311,7 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
 
   const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.email);
   await User.findByIdAndUpdate(user._id, { refreshToken });
-  setTokenCookies(res, accessToken, refreshToken);
+  setTokenCookies(res, accessToken, refreshToken, req);
 
   res.json({
     success: true,
@@ -308,6 +326,8 @@ export const login = asyncHandler(async (req: AuthRequest, res: Response) => {
         universityId: user.universityId,
         campusId: user.campusId,
       },
+      accessToken,
+      refreshToken,
     },
   });
 });
@@ -316,7 +336,7 @@ export const logout = asyncHandler(async (req: AuthRequest, res: Response) => {
   if (req.user) {
     await User.findByIdAndUpdate(req.user._id, { refreshToken: null });
   }
-  const options = getCookieOptions();
+  const options = getCookieOptions(req);
   res.clearCookie('accessToken', options);
   res.clearCookie('refreshToken', options);
   res.json({ success: true, message: 'Logged out successfully' });
@@ -331,7 +351,7 @@ export const getMe = asyncHandler(async (req: AuthRequest, res: Response) => {
 });
 
 export const refresh = asyncHandler(async (req: AuthRequest, res: Response) => {
-  const token = req.cookies?.refreshToken;
+  const token = req.cookies?.refreshToken || req.body?.refreshToken;
   if (!token) {
     return res.status(401).json({
       success: false,
@@ -349,7 +369,11 @@ export const refresh = asyncHandler(async (req: AuthRequest, res: Response) => {
 
   const { accessToken, refreshToken } = generateTokens(user._id.toString(), user.role, user.email);
   await User.findByIdAndUpdate(user._id, { refreshToken });
-  setTokenCookies(res, accessToken, refreshToken);
+  setTokenCookies(res, accessToken, refreshToken, req);
 
-  res.json({ success: true, message: 'Tokens refreshed' });
+  res.json({
+    success: true,
+    message: 'Tokens refreshed',
+    data: { accessToken, refreshToken },
+  });
 });

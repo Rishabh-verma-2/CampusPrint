@@ -13,6 +13,11 @@ export interface IPrintJob extends Document {
     documentId: mongoose.Types.ObjectId;
     documentIds?: mongoose.Types.ObjectId[];
     originalDocumentId?: mongoose.Types.ObjectId;
+    documentSnapshots?: Array<{
+        originalName: string;
+        fileSize?: number;
+        pageCount?: number;
+    }>;
     isCustomPdf?: boolean;
     status: PrintJobStatus;
     printConfig: PrintConfig;

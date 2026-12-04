@@ -2,17 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Printer,
-  Sparkles,
-  CheckCircle2,
   AlertCircle,
-  HelpCircle,
   Save,
   Calculator,
   Layers,
   Palette,
 } from 'lucide-react';
 import { vendorApi } from '../../api/vendorApi';
-import { Spinner } from '../../components/ui';
+import { Spinner, ErrorState } from '../../components/ui';
 import { toast } from 'sonner';
 
 const VendorPricingPage: React.FC = () => {
@@ -28,18 +25,23 @@ const VendorPricingPage: React.FC = () => {
   const [calcType, setCalcType] = useState<'BW' | 'COLOR'>('BW');
   const [calcSides, setCalcSides] = useState<'SINGLE' | 'DOUBLE'>('SINGLE');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['vendorDashboard'],
     queryFn: () => vendorApi.getDashboard().then((r) => r.data.data),
   });
 
-  useEffect(() => {
+  const syncRatesFromServer = () => {
     const p = (data as any)?.vendor?.pricing;
     if (p) {
       if (typeof p.bwPerPage === 'number') setBw(p.bwPerPage);
       if (typeof p.colorPerPage === 'number') setColor(p.colorPerPage);
       if (typeof p.duplexDiscount === 'number') setDuplexDiscount(p.duplexDiscount);
     }
+  };
+
+  useEffect(() => {
+    syncRatesFromServer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
   const mutation = useMutation({
@@ -57,6 +59,14 @@ const VendorPricingPage: React.FC = () => {
     onError: () => toast.error('Failed to update pricing rates'),
   });
 
+  const handleSaveRates = () => {
+    if (bw <= 0 || color <= 0 || duplexDiscount < 0) {
+      toast.error('Please enter valid positive printing rates.');
+      return;
+    }
+    mutation.mutate();
+  };
+
   // Calculate live preview estimate
   const baseRate = calcType === 'BW' ? bw : color;
   const sheets = calcSides === 'DOUBLE' ? Math.ceil(calcPages / 2) : calcPages;
@@ -70,6 +80,10 @@ const VendorPricingPage: React.FC = () => {
         <Spinner size="lg" />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState message="Unable to load shop pricing rates." onRetry={() => refetch()} />;
   }
 
   return (
@@ -90,16 +104,19 @@ const VendorPricingPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setEditing(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                onClick={() => {
+                  syncRatesFromServer();
+                  setEditing(false);
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={mutation.isPending}
-                onClick={() => mutation.mutate()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shadow-xs transition-colors"
+                onClick={handleSaveRates}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                 id="save-pricing-btn"
               >
                 {mutation.isPending ? <Spinner size="sm" /> : <Save size={15} />}

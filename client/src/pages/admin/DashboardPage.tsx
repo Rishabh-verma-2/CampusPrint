@@ -14,11 +14,11 @@ import {
   Eye,
   RefreshCw,
   Building2,
-  X,
 } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { StatusBadge, Skeleton } from '../../components/ui';
 import { AdminErrorState } from '../../components/admin/AdminErrorState';
+import { Modal } from '../../components/common/Modal';
 import {
   BarChart,
   Bar,
@@ -497,135 +497,135 @@ const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Order Details Modal */}
-      {selectedOrder && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedOrder(null);
-          }}
-        >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90dvh] flex flex-col border border-slate-200 overflow-hidden text-left animate-scale-in">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+      <Modal
+        isOpen={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        size="lg"
+        title={
+          selectedOrder
+            ? `Order Details — ${selectedOrder.publicToken}`
+            : 'Order Details'
+        }
+        subtitle="Parul University CampusPrint"
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelectedOrder(null)}
+            className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+          >
+            Close
+          </button>
+        }
+      >
+        {selectedOrder && (
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">
-                  Order Details — {selectedOrder.publicToken}
-                </h3>
-                <p className="text-xs text-slate-500">Parul University CampusPrint</p>
+                <span className="text-slate-500 block text-[11px]">Current Status</span>
+                <div className="mt-1">
+                  <StatusBadge status={selectedOrder.status} />
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOrder(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
-              >
-                <X size={18} />
-              </button>
+              <div className="text-right">
+                <span className="text-slate-500 block text-[11px]">Total Amount</span>
+                <span className="font-bold text-lg text-slate-900 font-mono">
+                  ₹{selectedOrder.pricing?.total ?? 0}
+                </span>
+              </div>
             </div>
 
-            <div className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <div>
-                  <span className="text-slate-500 block text-[11px]">Current Status</span>
-                  <div className="mt-1">
-                    <StatusBadge status={selectedOrder.status} />
-                  </div>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-500 block text-[11px]">Total Amount</span>
-                  <span className="font-bold text-base text-slate-900 font-mono">
-                    ₹{selectedOrder.pricing?.total ?? 0}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1 border-b border-slate-100 pb-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
                 <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
                   Student Information
                 </span>
-                <div className="flex justify-between text-slate-700 pt-1">
+                <div className="flex justify-between text-slate-700 pt-1 gap-2">
                   <span>Name:</span>
-                  <span className="font-semibold">{selectedOrder.customerName}</span>
+                  <span className="font-semibold text-right">{selectedOrder.customerName}</span>
                 </div>
-                <div className="flex justify-between text-slate-700">
+                <div className="flex justify-between text-slate-700 gap-2">
                   <span>Enrollment / ID:</span>
-                  <span className="font-mono">{selectedOrder.customerEnrollment || selectedOrder.customerIdentifier || '-'}</span>
+                  <span className="font-mono text-right">
+                    {selectedOrder.customerEnrollment || selectedOrder.customerIdentifier || '-'}
+                  </span>
                 </div>
                 {selectedOrder.customerPhone && (
-                  <div className="flex justify-between text-slate-700">
+                  <div className="flex justify-between text-slate-700 gap-2">
                     <span>Phone:</span>
-                    <span className="font-mono">{selectedOrder.customerPhone}</span>
+                    <span className="font-mono text-right">{selectedOrder.customerPhone}</span>
                   </div>
                 )}
               </div>
 
-              <div className="space-y-1 border-b border-slate-100 pb-3">
+              <div className="space-y-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
                 <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
                   Printing Store
                 </span>
-                <div className="flex justify-between text-slate-700 pt-1">
+                <div className="flex justify-between text-slate-700 pt-1 gap-2">
                   <span>Store Name:</span>
-                  <span className="font-semibold">
+                  <span className="font-semibold text-right">
                     {(selectedOrder.vendorId as any)?.shopName || 'Store'}
                   </span>
                 </div>
                 <div className="flex justify-between text-slate-700 gap-2">
                   <span>Location:</span>
-                  <span className="text-slate-500 truncate max-w-[220px]">
+                  <span className="text-slate-600 text-right break-words">
                     {(selectedOrder.vendorId as any)?.address || 'Campus Print Hub'}
                   </span>
                 </div>
               </div>
+            </div>
 
-              <div className="space-y-1 border-b border-slate-100 pb-3">
-                <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
-                  Print Specifications
-                </span>
-                <div className="flex justify-between text-slate-700 pt-1">
-                  <span>Color Mode:</span>
-                  <span className="font-semibold">{selectedOrder.printConfig?.colorMode === 'COLOR' ? 'Color' : 'Black & White'}</span>
+            <div className="space-y-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
+                Print Specifications
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <span className="text-slate-500 block text-[11px]">Color Mode</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedOrder.printConfig?.colorMode === 'COLOR' ? 'Color' : 'Black & White'}
+                  </span>
                 </div>
-                <div className="flex justify-between text-slate-700">
-                  <span>Sides:</span>
-                  <span className="font-semibold">{selectedOrder.printConfig?.sides === 'DOUBLE' ? 'Double-Sided' : 'Single-Sided'}</span>
+                <div>
+                  <span className="text-slate-500 block text-[11px]">Sides</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedOrder.printConfig?.sides === 'DOUBLE' ? 'Double-Sided' : 'Single-Sided'}
+                  </span>
                 </div>
-                <div className="flex justify-between text-slate-700">
-                  <span>Copies:</span>
-                  <span className="font-semibold">{selectedOrder.printConfig?.copies ?? 1}</span>
+                <div>
+                  <span className="text-slate-500 block text-[11px]">Copies</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedOrder.printConfig?.copies ?? 1}
+                  </span>
                 </div>
-                <div className="flex justify-between text-slate-700">
-                  <span>Total Pages:</span>
-                  <span className="font-semibold">{selectedOrder.printConfig?.totalPages ?? 1} pages</span>
+                <div>
+                  <span className="text-slate-500 block text-[11px]">Total Pages</span>
+                  <span className="font-semibold text-slate-900">
+                    {selectedOrder.printConfig?.totalPages ?? 1} pages
+                  </span>
                 </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
-                  Order Timeline
-                </span>
-                <div className="flex justify-between text-slate-600 pt-1">
-                  <span>Submitted:</span>
-                  <span>{new Date(selectedOrder.createdAt).toLocaleString('en-IN')}</span>
-                </div>
-                {selectedOrder.collectedAt && (
-                  <div className="flex justify-between text-emerald-600 font-medium">
-                    <span>Collected:</span>
-                    <span>{new Date(selectedOrder.collectedAt).toLocaleString('en-IN')}</span>
-                  </div>
-                )}
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedOrder(null)}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs rounded-lg transition-colors"
-              >
-                Close
-              </button>
+            <div className="space-y-1.5 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+              <span className="font-bold uppercase tracking-wider text-slate-400 text-[10px]">
+                Order Timeline
+              </span>
+              <div className="flex justify-between text-slate-600 pt-1">
+                <span>Submitted:</span>
+                <span>{new Date(selectedOrder.createdAt).toLocaleString('en-IN')}</span>
+              </div>
+              {selectedOrder.collectedAt && (
+                <div className="flex justify-between text-emerald-600 font-medium">
+                  <span>Collected:</span>
+                  <span>{new Date(selectedOrder.collectedAt).toLocaleString('en-IN')}</span>
+                </div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 };

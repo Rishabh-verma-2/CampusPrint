@@ -3,12 +3,15 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.updateAdminSettings = exports.getAdminSettings = exports.getAuditLogs = exports.getAdminAnalytics = exports.updateComplaint = exports.getComplaints = exports.getAdminPayments = exports.getAdminOrderById = exports.getAdminOrders = exports.deactivateUser = exports.getStudentDetails = exports.getUsers = exports.createVendor = exports.getVendorCredentials = exports.suspendVendor = exports.approveVendor = exports.updateVendorStatus = exports.getAdminVendors = exports.createCampus = exports.getCampuses = exports.createUniversity = exports.getUniversityById = exports.getUniversities = exports.getAdminDashboard = void 0;
+exports.updateAdminSettings = exports.getAdminSettings = exports.getAuditLogs = exports.getAdminAnalytics = exports.updateComplaint = exports.getComplaints = exports.getAdminPayments = exports.deleteCompletedOrderPdfs = exports.getAdminOrderPdf = exports.getAdminOrderById = exports.getAdminOrders = exports.deactivateUser = exports.getStudentDetails = exports.getUsers = exports.createVendor = exports.getVendorCredentials = exports.suspendVendor = exports.approveVendor = exports.updateVendorStatus = exports.getAdminVendors = exports.createCampus = exports.getCampuses = exports.createUniversity = exports.getUniversityById = exports.getUniversities = exports.getAdminDashboard = void 0;
+const fs_1 = __importDefault(require("fs"));
+const path_1 = __importDefault(require("path"));
 const bcryptjs_1 = __importDefault(require("bcryptjs"));
 const errorHandler_1 = require("../middleware/errorHandler");
 const User_1 = require("../models/User");
 const Vendor_1 = require("../models/Vendor");
 const PrintJob_1 = require("../models/PrintJob");
+const Document_1 = require("../models/Document");
 const Payment_1 = require("../models/Payment");
 const University_1 = require("../models/University");
 const Campus_1 = require("../models/Campus");
@@ -16,6 +19,8 @@ const AuditLog_1 = require("../models/AuditLog");
 const Complaint_1 = require("../models/Complaint");
 const Settings_1 = require("../models/Settings");
 const StudentProfile_1 = require("../models/StudentProfile");
+const StorageService_1 = require("../services/StorageService");
+const documentCleanup_1 = require("../utils/documentCleanup");
 const logAction = async (actorId, action, entityType, entityId, metadata) => {
     try {
         await AuditLog_1.AuditLog.create({ actorId, action, entityType, entityId, metadata });
@@ -481,30 +486,109 @@ exports.getAdminOrders = (0, errorHandler_1.asyncHandler)(async (req, res) => {
             { customerEnrollment: { $regex: search, $options: 'i' } },
         ];
     }
-    const [jobs, total] = await Promise.all([
+    const existingDocIds = await Document_1.DocumentModel.distinct('_id');
+    const [jobs, total, pendingCompletedPdfsCount] = await Promise.all([
         PrintJob_1.PrintJob.find(filter)
             .populate('studentId', 'name email phone enrollmentNumber')
             .populate('vendorId', 'shopName address phone')
-            .populate('documentId', 'originalName fileSize pageCount')
-            .populate('documentIds', 'originalName fileSize pageCount')
+            .populate('documentId', 'originalName fileSize pageCount isDeleted')
+            .populate('documentIds', 'originalName fileSize pageCount isDeleted')
             .sort({ createdAt: -1 })
             .skip((Number(page) - 1) * Number(limit))
             .limit(Number(limit))
             .lean(),
         PrintJob_1.PrintJob.countDocuments(filter),
+        existingDocIds.length > 0
+            ? PrintJob_1.PrintJob.countDocuments({
+                status: 'COLLECTED',
+                $or: [
+                    { documentId: { $in: existingDocIds } },
+                    { documentIds: { $in: existingDocIds } },
+                    { originalDocumentId: { $in: existingDocIds } },
+                ],
+            })
+            : Promise.resolve(0),
     ]);
-    res.json({ success: true, data: { jobs, total } });
+    res.json({ success: true, data: { jobs, total, pendingCompletedPdfsCount } });
 });
 exports.getAdminOrderById = (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const job = await PrintJob_1.PrintJob.findById(req.params.id)
         .populate('studentId', 'name email phone enrollmentNumber')
         .populate('vendorId', 'shopName address phone')
-        .populate('documentId', 'originalName fileSize pageCount fileType')
-        .populate('documentIds', 'originalName fileSize pageCount fileType')
+        .populate('documentId', 'originalName fileSize pageCount fileType isDeleted')
+        .populate('documentIds', 'originalName fileSize pageCount fileType isDeleted')
         .lean();
     if (!job)
         throw (0, errorHandler_1.createError)('Order not found', 404, 'ORDER_NOT_FOUND');
     res.json({ success: true, data: { job } });
+});
+exports.getAdminOrderPdf = (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const job = await PrintJob_1.PrintJob.findById(req.params.id);
+    if (!job)
+        throw (0, errorHandler_1.createError)('Order not found', 404, 'ORDER_NOT_FOUND');
+    const requestedDocId = typeof req.query.docId === 'string' ? req.query.docId : undefined;
+    const allowedIds = new Set([
+        job.documentId?.toString(),
+        job.originalDocumentId?.toString(),
+        ...(job.documentIds || []).map((d) => d.toString()),
+    ].filter(Boolean));
+    const targetDocId = requestedDocId || job.documentId?.toString();
+    if (!targetDocId || !allowedIds.has(targetDocId)) {
+        throw (0, errorHandler_1.createError)('Requested document does not belong to this order', 400, 'INVALID_DOCUMENT');
+    }
+    const doc = await Document_1.DocumentModel.findById(targetDocId);
+    if (!doc || doc.isDeleted) {
+        throw (0, errorHandler_1.createError)('PDF has been deleted from storage', 404, 'DOCUMENT_DELETED');
+    }
+    const encodedName = encodeURIComponent(doc.originalName || 'document.pdf');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${encodedName}"`);
+    if (doc.storageProvider === 'local') {
+        const filePath = path_1.default.resolve(process.cwd(), doc.storageKey);
+        if (!fs_1.default.existsSync(filePath)) {
+            throw (0, errorHandler_1.createError)('PDF file not found on disk', 404, 'FILE_NOT_FOUND');
+        }
+        fs_1.default.createReadStream(filePath).pipe(res);
+        return;
+    }
+    const signedUrl = await StorageService_1.StorageService.getSignedUrl(doc.storageKey, doc.storageProvider);
+    const upstream = await fetch(signedUrl);
+    if (!upstream.ok) {
+        throw (0, errorHandler_1.createError)('Unable to fetch PDF from cloud storage', 502, 'STORAGE_FETCH_FAILED');
+    }
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    res.send(buffer);
+});
+exports.deleteCompletedOrderPdfs = (0, errorHandler_1.asyncHandler)(async (req, res) => {
+    const id = typeof req.params.id === 'string' ? req.params.id : undefined;
+    const filter = id ? { _id: id } : { status: 'COLLECTED' };
+    const jobs = await PrintJob_1.PrintJob.find(filter);
+    if (id && jobs.length === 0) {
+        throw (0, errorHandler_1.createError)('Order not found', 404, 'ORDER_NOT_FOUND');
+    }
+    if (id && !['COLLECTED', 'CANCELLED', 'FAILED'].includes(jobs[0].status)) {
+        throw (0, errorHandler_1.createError)('Only completed, cancelled, or failed order PDFs can be deleted', 400, 'ORDER_STILL_ACTIVE');
+    }
+    let deletedFiles = 0;
+    let cleanedOrders = 0;
+    for (const job of jobs) {
+        const removed = await (0, documentCleanup_1.purgeJobDocuments)(job);
+        if (removed > 0) {
+            deletedFiles += removed;
+            cleanedOrders += 1;
+        }
+    }
+    await logAction(req.user._id, 'DELETE_COMPLETED_PDFS', 'PrintJob', id || undefined, {
+        cleanedOrders,
+        deletedFiles,
+    });
+    res.json({
+        success: true,
+        message: deletedFiles > 0
+            ? `Deleted ${deletedFiles} PDF file(s) from ${cleanedOrders} completed order(s).`
+            : 'All completed order PDFs are already cleaned up.',
+        data: { deletedFiles, cleanedOrders },
+    });
 });
 // ─── 6. Payments ──────────────────────────────────────────────────────────────
 exports.getAdminPayments = (0, errorHandler_1.asyncHandler)(async (req, res) => {

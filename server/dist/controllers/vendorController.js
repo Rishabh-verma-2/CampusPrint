@@ -73,6 +73,7 @@ exports.getVendorDashboard = (0, errorHandler_1.asyncHandler)(async (req, res) =
     const recentJobs = await PrintJob_1.PrintJob.find({ vendorId: vendor._id })
         .populate('studentId', 'name phone enrollmentNumber')
         .populate('documentId', 'originalName pageCount fileSize')
+        .populate('documentIds', 'originalName pageCount fileSize')
         .sort({ createdAt: -1 })
         .limit(6)
         .lean();
@@ -143,6 +144,7 @@ exports.getVendorQueue = (0, errorHandler_1.asyncHandler)(async (req, res) => {
     const jobs = await PrintJob_1.PrintJob.find(filter)
         .populate('studentId', 'name phone enrollmentNumber')
         .populate('documentId', 'originalName pageCount fileSize')
+        .populate('documentIds', 'originalName pageCount fileSize')
         .sort({ createdAt: sortDir })
         .skip((Number(page) - 1) * Number(limit))
         .limit(Number(limit))

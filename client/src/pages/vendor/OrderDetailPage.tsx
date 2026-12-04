@@ -12,17 +12,24 @@ import {
   Printer,
   Clock,
   ExternalLink,
-  Layers,
-  Sparkles,
-  Keyboard,
   ShieldCheck,
-  X,
+  AlertTriangle,
 } from 'lucide-react';
 import { printJobApi } from '../../api/printJobApi';
 import { StatusBadge, Spinner, ErrorState } from '../../components/ui';
 import { ErrorBoundary } from '../../components/common/ErrorBoundary';
+import { Modal } from '../../components/common/Modal';
+import { buildAuthenticatedFileUrl } from '../../utils/authStorage';
 import { toast } from 'sonner';
 import type { PrintJob } from '../../types';
+
+const WORKFLOW_STEPS = [
+  { key: 'QUEUED', label: 'Queued' },
+  { key: 'ACCEPTED', label: 'Accepted' },
+  { key: 'PRINTING', label: 'Printing' },
+  { key: 'READY', label: 'Ready' },
+  { key: 'COLLECTED', label: 'Collected' },
+] as const;
 
 const VendorOrderDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -30,6 +37,8 @@ const VendorOrderDetailPage: React.FC = () => {
   const qc = useQueryClient();
   const [pickupTokenInput, setPickupTokenInput] = useState('');
   const [showHandoverModal, setShowHandoverModal] = useState(false);
+  const [showProblemModal, setShowProblemModal] = useState(false);
+  const [problemNote, setProblemNote] = useState('');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['vendorJob', id],
@@ -56,7 +65,8 @@ const VendorOrderDetailPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['vendorDashboard'] });
 
       if (variables.action === 'start') {
-        const docUrl = response?.data?.data?.documentUrl || targetFileUrl;
+        const docUrl =
+          buildAuthenticatedFileUrl(response?.data?.data?.documentUrl) || targetFileUrl;
         const printWin = variables.printWindow;
         if (docUrl) {
           if (printWin && !printWin.closed) {
@@ -100,6 +110,20 @@ const VendorOrderDetailPage: React.FC = () => {
       toast.error(err.response?.data?.message || 'Invalid token or pickup confirmation failed'),
   });
 
+  const reportProblemMutation = useMutation({
+    mutationFn: (note: string) => printJobApi.reportProblem(id!, note),
+    onSuccess: () => {
+      toast.success('Issue reported and order marked as failed');
+      setShowProblemModal(false);
+      setProblemNote('');
+      qc.invalidateQueries({ queryKey: ['vendorJob', id] });
+      qc.invalidateQueries({ queryKey: ['vendorQueue'] });
+      qc.invalidateQueries({ queryKey: ['vendorDashboard'] });
+    },
+    onError: (err: any) =>
+      toast.error(err.response?.data?.message || 'Failed to report problem'),
+  });
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -119,12 +143,19 @@ const VendorOrderDetailPage: React.FC = () => {
 
   const doc =
     job.documentId && typeof job.documentId === 'object'
-      ? (job.documentId as { originalName: string; pageCount: number; fileSize?: number; fileUrl?: string })
+      ? (job.documentId as { _id?: string; originalName: string; pageCount: number; fileSize?: number; fileUrl?: string })
       : null;
   const studentObj =
     typeof job.studentId === 'object'
       ? (job.studentId as { name?: string; phone?: string; enrollmentNumber?: string })
       : null;
+
+  const docs =
+    Array.isArray(job.documentIds) && job.documentIds.length > 0
+      ? (job.documentIds as Array<{ _id?: string; originalName: string; pageCount: number; fileSize?: number; fileUrl?: string }>)
+      : doc
+      ? [doc]
+      : [];
 
   const customerName = job.customerName || studentObj?.name || 'Walk-in Student';
   const customerPhone = job.customerPhone || studentObj?.phone;
@@ -136,14 +167,9 @@ const VendorOrderDetailPage: React.FC = () => {
       ? (documentUrl || doc?.fileUrl || (job?._id ? `/api/print-jobs/${job._id}/file` : undefined))
       : undefined;
 
-  const backendHost =
-    import.meta.env.VITE_BACKEND_URL ||
-    (import.meta.env.PROD ? 'https://campusprint-3agy.onrender.com' : '');
-
-  const targetFileUrl =
-    rawTargetUrl && !rawTargetUrl.startsWith('http') && !rawTargetUrl.startsWith('//')
-      ? `${backendHost}${rawTargetUrl}`
-      : rawTargetUrl;
+  const targetFileUrl = buildAuthenticatedFileUrl(rawTargetUrl);
+  const currentStepIdx = WORKFLOW_STEPS.findIndex((s) => s.key === job.status);
+  const canReportProblem = ['QUEUED', 'ACCEPTED', 'PRINTING'].includes(job.status);
 
   return (
     <ErrorBoundary fallbackTitle="Could not display order details">
@@ -158,27 +184,64 @@ const VendorOrderDetailPage: React.FC = () => {
         <span>Back to Print Queue</span>
       </button>
 
-      {/* ─── Top Token Card ─────────────────────────────────────────────────── */}
-      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            Pickup Number
-          </span>
-          <div className="text-4xl font-extrabold text-blue-600 font-mono tracking-wider mt-1">
-            {job.publicToken}
+      {/* ─── Top Token Card & Progress Stepper ───────────────────────────────── */}
+      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Pickup Number
+            </span>
+            <div className="text-4xl font-extrabold text-blue-600 font-mono tracking-wider mt-1">
+              {job.publicToken}
+            </div>
+            <div className="text-xs text-slate-500 mt-1 flex items-center gap-2">
+              <Clock size={13} />
+              <span>Ordered on {new Date(job.createdAt).toLocaleString()}</span>
+            </div>
           </div>
-          <div className="text-xs text-slate-500 mt-1 flex items-center gap-2">
-            <Clock size={13} />
-            <span>Ordered on {new Date(job.createdAt).toLocaleString()}</span>
+
+          <div className="flex flex-col sm:items-end gap-2">
+            <StatusBadge status={job.status} />
+            <div className="text-xs font-medium text-slate-500">
+              Order Total: <span className="font-mono font-bold text-slate-800">₹{job.pricing?.total ?? 0}</span>
+              {' · '}
+              Your Payout:{' '}
+              <span className="font-mono font-bold text-emerald-600">
+                ₹{job.pricing?.vendorAmount ?? job.pricing?.subtotal ?? job.pricing?.total ?? 0}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-col sm:items-end gap-2">
-          <StatusBadge status={job.status} />
-          <div className="text-xs font-medium text-slate-500">
-            Payment Status: <span className="font-semibold text-emerald-600">PAID</span>
+        {/* Stepper */}
+        {currentStepIdx >= 0 && (
+          <div className="pt-4 border-t border-slate-100 grid grid-cols-5 gap-1.5 sm:gap-2">
+            {WORKFLOW_STEPS.map((step, idx) => {
+              const reached = idx <= currentStepIdx;
+              const isCurrent = idx === currentStepIdx;
+              return (
+                <div key={step.key} className="space-y-1.5">
+                  <div
+                    className={`h-1.5 rounded-full transition-colors ${
+                      reached ? 'bg-blue-600' : 'bg-slate-200'
+                    }`}
+                  />
+                  <div
+                    className={`text-[10px] sm:text-[11px] text-center font-semibold truncate ${
+                      isCurrent
+                        ? 'text-blue-700 font-bold'
+                        : reached
+                        ? 'text-slate-700'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {step.label}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
+        )}
       </div>
 
       {/* ─── Customer Details Card ───────────────────────────────────────────── */}
@@ -230,39 +293,13 @@ const VendorOrderDetailPage: React.FC = () => {
 
       {/* ─── Document & Download File Card ───────────────────────────────────── */}
       <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-2xs space-y-4">
-        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-          Document to Print
-        </h2>
-
-        <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
-              <FileText size={20} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 truncate">
-                {doc?.originalName || 'Document.pdf'}
-              </div>
-              <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
-                <span>{job.printConfig?.totalPages || doc?.pageCount || 1} pages</span>
-                <span>·</span>
-                <span>
-                  {job.printConfig?.pageRanges === 'all'
-                    ? 'All pages'
-                    : `Pages: ${job.printConfig?.pageRanges}`}
-                </span>
-                {(job.isCustomPdf || (job.printConfig?.pageRanges && job.printConfig.pageRanges !== 'all')) && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    ⚡ Updated Custom PDF
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
+            Document{docs.length > 1 ? `s (${docs.length})` : ''} to Print
+          </h2>
           {isCompleted ? (
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold border border-slate-200 flex-shrink-0">
-              <CheckCircle2 size={15} className="text-emerald-600" />
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 text-slate-500 text-xs font-semibold border border-slate-200">
+              <CheckCircle2 size={14} className="text-emerald-600" />
               <span>PDF deleted after pickup</span>
             </div>
           ) : targetFileUrl ? (
@@ -270,13 +307,63 @@ const VendorOrderDetailPage: React.FC = () => {
               href={targetFileUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors flex-shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors flex-shrink-0"
             >
-              <Download size={15} />
+              <Download size={14} />
               <span>Open / Download PDF</span>
-              <ExternalLink size={13} />
+              <ExternalLink size={12} />
             </a>
           ) : null}
+        </div>
+
+        <div className="space-y-2.5">
+          {docs.length > 0 ? (
+            docs.map((item, idx) => (
+              <div
+                key={item._id || idx}
+                className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-100 flex items-center gap-3 min-w-0"
+              >
+                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0">
+                  <FileText size={18} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    {item.originalName || 'Document.pdf'}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                    <span>{item.pageCount || job.printConfig?.totalPages || 1} pages</span>
+                    {typeof item.fileSize === 'number' && (
+                      <>
+                        <span>·</span>
+                        <span>{(item.fileSize / 1024).toFixed(0)} KB</span>
+                      </>
+                    )}
+                    {idx === 0 && (
+                      <>
+                        <span>·</span>
+                        <span>
+                          {job.printConfig?.pageRanges === 'all' || !job.printConfig?.pageRanges
+                            ? 'All pages'
+                            : `Pages: ${job.printConfig.pageRanges}`}
+                        </span>
+                      </>
+                    )}
+                    {idx === 0 &&
+                      (job.isCustomPdf ||
+                        (job.printConfig?.pageRanges && job.printConfig.pageRanges !== 'all')) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                          Custom PDF
+                        </span>
+                      )}
+                  </div>
+                </div>
+              </div>
+            ))
+          ) : (
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+              Document metadata unavailable
+            </div>
+          )}
         </div>
 
         {(job.isCustomPdf || (job.printConfig?.pageRanges && job.printConfig.pageRanges !== 'all')) && !isCompleted && (
@@ -352,116 +439,166 @@ const VendorOrderDetailPage: React.FC = () => {
           Process Print Order
         </h2>
 
-        <div className="flex flex-wrap gap-3">
-          {job.status === 'QUEUED' && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-3">
+            {job.status === 'QUEUED' && (
+              <button
+                type="button"
+                disabled={actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ action: 'accept' })}
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+              >
+                Accept Print Job
+              </button>
+            )}
+
+            {job.status === 'ACCEPTED' && (
+              <button
+                type="button"
+                disabled={actionMutation.isPending}
+                onClick={() => handleStartPrinting()}
+                className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <Printer size={15} />
+                <span>Start Printing Now</span>
+              </button>
+            )}
+
+            {job.status === 'PRINTING' && (
+              <button
+                type="button"
+                disabled={actionMutation.isPending}
+                onClick={() => actionMutation.mutate({ action: 'ready' })}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <CheckCircle2 size={15} />
+                <span>Mark Ready for Pickup</span>
+              </button>
+            )}
+
+            {job.status === 'READY' && (
+              <button
+                type="button"
+                onClick={() => setShowHandoverModal(true)}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <CheckCircle2 size={15} />
+                <span>Verify &amp; Complete Handover</span>
+              </button>
+            )}
+
+            {job.status === 'COLLECTED' && (
+              <div className="flex items-center gap-2 text-emerald-600 font-bold text-sm bg-emerald-50 px-4 py-2 rounded-xl border border-emerald-200">
+                <CheckCircle2 size={18} />
+                <span>Order Handed Over &amp; Completed</span>
+              </div>
+            )}
+
+            {job.status === 'FAILED' && (
+              <div className="flex items-center gap-2 text-rose-700 font-bold text-sm bg-rose-50 px-4 py-2 rounded-xl border border-rose-200">
+                <AlertTriangle size={18} />
+                <span>Marked Failed{job.problemNote ? `: ${job.problemNote}` : ''}</span>
+              </div>
+            )}
+          </div>
+
+          {canReportProblem && (
             <button
               type="button"
-              disabled={actionMutation.isPending}
-              onClick={() => actionMutation.mutate({ action: 'accept' })}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors"
+              onClick={() => setShowProblemModal(true)}
+              className="px-4 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              Accept Print Job
+              <AlertTriangle size={14} />
+              <span>Report Problem</span>
             </button>
-          )}
-
-          {job.status === 'ACCEPTED' && (
-            <button
-              type="button"
-              disabled={actionMutation.isPending}
-              onClick={() => handleStartPrinting()}
-              className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2"
-            >
-              <Printer size={15} />
-              <span>Start Printing Now</span>
-            </button>
-          )}
-
-          {job.status === 'PRINTING' && (
-            <button
-              type="button"
-              disabled={actionMutation.isPending}
-              onClick={() => actionMutation.mutate({ action: 'ready' })}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2"
-            >
-              <CheckCircle2 size={15} />
-              <span>Mark Ready for Pickup</span>
-            </button>
-          )}
-
-          {job.status === 'READY' && (
-            <button
-              type="button"
-              onClick={() => setShowHandoverModal(true)}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2"
-            >
-              <CheckCircle2 size={15} />
-              <span>Verify & Complete Handover</span>
-            </button>
-          )}
-
-          {job.status === 'COLLECTED' && (
-            <div className="flex items-center gap-2 text-emerald-600 font-bold text-sm bg-emerald-50 px-4 py-2 rounded-xl border border-emerald-200">
-              <CheckCircle2 size={18} />
-              <span>Order Handed Over & Completed</span>
-            </div>
           )}
         </div>
       </div>
 
       {/* ─── Handover Confirmation Modal ─────────────────────────────────────── */}
-      {showHandoverModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => setShowHandoverModal(false)}
-        >
-          <div
-            className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 text-left relative"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <Modal
+        isOpen={showHandoverModal}
+        onClose={() => setShowHandoverModal(false)}
+        size="md"
+        title="Confirm Order Handover"
+        subtitle={
+          <>
+            Ask student for their token number (e.g.{' '}
+            <strong className="font-mono text-blue-600">{job.publicToken}</strong>).
+          </>
+        }
+        footer={
+          <>
             <button
+              type="button"
               onClick={() => setShowHandoverModal(false)}
-              className="absolute right-4 top-4 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition-colors"
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
             >
-              <X size={18} />
+              Cancel
             </button>
+            <button
+              type="button"
+              disabled={!pickupTokenInput || collectMutation.isPending}
+              onClick={() => collectMutation.mutate(pickupTokenInput)}
+              className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+            >
+              {collectMutation.isPending ? <Spinner size="sm" /> : 'Confirm Handover'}
+            </button>
+          </>
+        }
+      >
+        <input
+          type="text"
+          inputMode="text"
+          placeholder={`Enter ${job.publicToken}`}
+          value={pickupTokenInput}
+          onChange={(e) => setPickupTokenInput(e.target.value.trim())}
+          onKeyDown={(e) => e.key === 'Enter' && pickupTokenInput && collectMutation.mutate(pickupTokenInput)}
+          className="w-full text-center text-3xl font-extrabold tracking-widest font-mono py-3 px-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900"
+          autoFocus
+        />
+      </Modal>
 
-            <h3 className="text-base font-bold text-slate-900">Confirm Order Handover</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              Ask student for their token number (e.g. <strong className="font-mono text-blue-600">{job.publicToken}</strong>).
-            </p>
-
-            <div className="mt-4 space-y-4">
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder={`Enter ${job.publicToken}`}
-                value={pickupTokenInput}
-                onChange={(e) => setPickupTokenInput(e.target.value.trim())}
-                className="w-full text-center text-3xl font-extrabold tracking-widest font-mono py-3 px-4 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-900"
-                autoFocus
-              />
-
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowHandoverModal(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!pickupTokenInput || collectMutation.isPending}
-                  onClick={() => collectMutation.mutate(pickupTokenInput)}
-                  className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2"
-                >
-                  {collectMutation.isPending ? <Spinner size="sm" /> : 'Confirm Handover'}
-                </button>
-              </div>
-            </div>
-          </div>
+      {/* ─── Report Problem Modal ─────────────────────────────────────────────── */}
+      <Modal
+        isOpen={showProblemModal}
+        onClose={() => setShowProblemModal(false)}
+        size="md"
+        title="Report Printing Problem"
+        subtitle="Flag corrupted PDFs or printer issues for this order"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowProblemModal(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!problemNote.trim() || reportProblemMutation.isPending}
+              onClick={() => reportProblemMutation.mutate(problemNote.trim())}
+              className="px-5 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition-colors inline-flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+            >
+              {reportProblemMutation.isPending ? <Spinner size="sm" /> : 'Submit Issue'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          <label className="block text-xs font-semibold text-slate-700">
+            Describe the issue
+          </label>
+          <textarea
+            rows={4}
+            value={problemNote}
+            onChange={(e) => setProblemNote(e.target.value)}
+            placeholder="e.g. Uploaded PDF appears corrupted / blank pages..."
+            className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+          />
         </div>
-      )}
+      </Modal>
       </div>
     </ErrorBoundary>
   );

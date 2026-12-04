@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { NavLink, Outlet, useNavigate, Link } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutDashboard,
@@ -7,15 +7,11 @@ import {
   BarChart2,
   Settings,
   User,
-  Printer,
   LogOut,
   Menu,
   X,
   Store,
   Wifi,
-  ChevronDown,
-  CheckCircle2,
-  Clock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
@@ -72,12 +68,14 @@ const VendorLayout: React.FC = () => {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/login');
+    navigate('/vendor/login');
   };
 
   const initial = (vendor?.shopName || user?.name || 'V').charAt(0).toUpperCase();
 
   const availability = vendor?.availability || 'CLOSED';
+  const availabilityLabel =
+    availability === 'OPEN' ? 'Open' : availability === 'UNAVAILABLE' ? 'Busy' : 'Closed';
   const availColor =
     availability === 'OPEN'
       ? 'bg-emerald-500'
@@ -86,9 +84,9 @@ const VendorLayout: React.FC = () => {
       : 'bg-rose-500';
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row text-slate-900 selection:bg-blue-100 selection:text-blue-900 text-left">
+    <div className="h-dvh overflow-hidden bg-slate-50 flex flex-col md:flex-row text-slate-900 selection:bg-blue-100 selection:text-blue-900 text-left">
       {/* ─── Mobile Header ─────────────────────────────────────────────────── */}
-      <header className="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-30 shadow-2xs">
+      <header className="md:hidden flex-shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between z-30 shadow-2xs">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs">
             <Store className="w-4 h-4" />
@@ -99,9 +97,7 @@ const VendorLayout: React.FC = () => {
             </div>
             <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
               <span className={`w-2 h-2 rounded-full ${availColor}`} />
-              <span className="capitalize font-semibold text-slate-700">
-                {availability.toLowerCase()}
-              </span>
+              <span className="font-semibold text-slate-700">{availabilityLabel}</span>
             </div>
           </div>
         </div>
@@ -129,7 +125,7 @@ const VendorLayout: React.FC = () => {
 
       {/* ─── Sidebar ───────────────────────────────────────────────────────── */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 md:z-20 w-64 h-screen bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
+        className={`fixed md:static md:flex-shrink-0 top-0 bottom-0 left-0 z-50 md:z-20 w-64 h-dvh bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ease-in-out ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         }`}
       >
@@ -143,7 +139,7 @@ const VendorLayout: React.FC = () => {
           <div className="mt-3 flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
             <div className="flex items-center gap-1.5">
               <span className={`w-2 h-2 rounded-full ${availColor} animate-pulse`} />
-              <span className="font-semibold text-slate-700">{availability}</span>
+              <span className="font-semibold text-slate-700">{availabilityLabel}</span>
             </div>
             <select
               aria-label="Store Availability"
@@ -152,7 +148,7 @@ const VendorLayout: React.FC = () => {
               className="bg-transparent text-[11px] font-semibold text-blue-600 border-none outline-hidden cursor-pointer hover:underline"
             >
               <option value="OPEN">Open</option>
-              <option value="BUSY">Busy</option>
+              <option value="UNAVAILABLE">Busy</option>
               <option value="CLOSED">Closed</option>
             </select>
           </div>
@@ -224,20 +220,20 @@ const VendorLayout: React.FC = () => {
         </div>
       </aside>
 
-      {/* ─── Main Content Canvas ───────────────────────────────────────────── */}
-      <div className="flex-1 md:pl-64 flex flex-col min-w-0">
+      {/* ─── Main Content Canvas (Scrolls independently from fixed bars) ─── */}
+      <div className="flex-1 min-h-0 flex flex-col min-w-0">
         {/* Top bar on Desktop */}
-        <header className="hidden md:flex bg-white border-b border-slate-200 px-6 py-3 items-center justify-between sticky top-0 z-30 shadow-2xs">
+        <header className="hidden md:flex flex-shrink-0 bg-white border-b border-slate-200 px-6 py-3 items-center justify-between z-30 shadow-2xs">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <span className={`w-2.5 h-2.5 rounded-full ${availColor}`} />
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                Store {availability}
+                Store {availabilityLabel}
               </span>
             </div>
             <span className="text-slate-300">•</span>
             <div className="text-xs text-slate-500 font-medium">
-              Campus Stationery Hub
+              {vendor?.campus?.name || 'Campus Stationery Hub'}
             </div>
           </div>
 
@@ -280,8 +276,10 @@ const VendorLayout: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 overflow-x-hidden p-4 sm:p-6 md:p-8 max-w-7xl mx-auto w-full">
-          <Outlet />
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+          <div className="p-4 sm:p-6 md:p-8 max-w-7xl mx-auto w-full">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

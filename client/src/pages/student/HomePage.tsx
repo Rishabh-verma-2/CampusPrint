@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, ArrowRight, Printer, FileText, Clock, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import { printJobApi } from '../../api/printJobApi';
-import { StatusBadge, Skeleton } from '../../components/ui';
+import { StatusBadge, Skeleton, ErrorState } from '../../components/ui';
 import type { PrintJob } from '../../types';
 
 const getGreeting = () => {
@@ -32,20 +33,40 @@ const formatOrderDetails = (job: PrintJob) => {
 
 const StudentHomePage: React.FC = () => {
   const { user } = useAuth();
+  const { socket } = useSocket();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['myJobs'],
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ['myJobs', 'recent', user?._id],
     queryFn: () => printJobApi.getMyJobs({ limit: 5 }).then(r => r.data.data),
+    enabled: Boolean(user?._id),
   });
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleRefresh = () => {
+      queryClient.invalidateQueries({ queryKey: ['myJobs'] });
+    };
+    socket.on('printJob:updated', handleRefresh);
+    socket.on('printJob:created', handleRefresh);
+    return () => {
+      socket.off('printJob:updated', handleRefresh);
+      socket.off('printJob:created', handleRefresh);
+    };
+  }, [socket, queryClient]);
 
   const jobs: PrintJob[] = data?.jobs ?? [];
   const firstName = user?.name?.split(' ')[0] ?? 'Student';
   const greeting = `${getGreeting()}, ${firstName}`;
 
-  const totalOrders = data?.total ?? jobs.length;
-  const activeOrders = jobs.filter(j => ['QUEUED', 'ACCEPTED', 'PRINTING', 'READY'].includes(j.status)).length;
-  const completedOrders = jobs.filter(j => j.status === 'COLLECTED').length;
+  const totalOrders = data?.stats?.total ?? data?.total ?? jobs.length;
+  const activeOrders =
+    data?.stats?.active ??
+    jobs.filter(j => ['PAYMENT_PENDING', 'PAID', 'QUEUED', 'ACCEPTED', 'PRINTING', 'READY'].includes(j.status)).length;
+  const completedOrders =
+    data?.stats?.completed ??
+    jobs.filter(j => j.status === 'COLLECTED').length;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 sm:py-8 space-y-6 animate-fade-in text-left">
@@ -137,7 +158,12 @@ const StudentHomePage: React.FC = () => {
           )}
         </div>
 
-        {isLoading ? (
+        {error ? (
+          <ErrorState
+            message="Unable to load your recent print orders."
+            onRetry={() => refetch()}
+          />
+        ) : isLoading ? (
           <div className="space-y-3">
             {[1, 2, 3].map((i) => (
               <div key={i} className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">

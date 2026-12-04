@@ -1,0 +1,1 @@
+import{n as e,r as t}from"./createLucideIcon-BXLm2Wke.js";import{o as n}from"./index-BhITK2Cc.js";t();var r=e(),i=()=>(0,r.jsx)(`div`,{className:`cp-page animate-fade-in`,children:(0,r.jsx)(n,{title:`Notifications`,subtitle:`Coming soon`})});export{i as default};

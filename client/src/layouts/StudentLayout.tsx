@@ -38,6 +38,7 @@ const StudentLayout: React.FC = () => {
   const handleLogout = async () => {
     setProfileMenuOpen(false);
     await logout();
+    navigate('/login');
   };
 
   const initial = user?.name ? user.name.charAt(0).toUpperCase() : 'S';

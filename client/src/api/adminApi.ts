@@ -39,6 +39,15 @@ export const adminApi = {
   getOrders: (params?: { status?: string; search?: string; vendorId?: string; page?: number; limit?: number }) =>
     apiClient.get('/admin/orders', { params }),
   getOrderById: (id: string) => apiClient.get(`/admin/orders/${id}`),
+  fetchOrderPdfBlob: (orderId: string, docId?: string) =>
+    apiClient.get<Blob>(`/admin/orders/${orderId}/pdf`, {
+      params: docId ? { docId } : undefined,
+      responseType: 'blob',
+    }),
+  deleteCompletedOrderPdfs: (orderId?: string) =>
+    orderId
+      ? apiClient.delete(`/admin/orders/${orderId}/pdfs`)
+      : apiClient.delete('/admin/orders/completed-pdfs'),
 
   // Payments
   getPayments: (params?: { status?: string; search?: string; page?: number; limit?: number }) =>

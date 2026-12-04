@@ -48,6 +48,13 @@ const printJobSchema = new mongoose_1.Schema({
     documentId: { type: mongoose_1.Schema.Types.ObjectId, ref: 'Document', required: true },
     documentIds: [{ type: mongoose_1.Schema.Types.ObjectId, ref: 'Document' }],
     originalDocumentId: { type: mongoose_1.Schema.Types.ObjectId, ref: 'Document' },
+    documentSnapshots: [
+        {
+            originalName: { type: String, required: true },
+            fileSize: { type: Number },
+            pageCount: { type: Number },
+        },
+    ],
     isCustomPdf: { type: Boolean, default: false },
     status: {
         type: String,

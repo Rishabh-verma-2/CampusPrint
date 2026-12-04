@@ -28,7 +28,10 @@ router.get('/users', adminController_1.getUsers);
 router.patch('/users/:id/deactivate', adminController_1.deactivateUser);
 // Orders
 router.get('/orders', adminController_1.getAdminOrders);
+router.delete('/orders/completed-pdfs', adminController_1.deleteCompletedOrderPdfs);
 router.get('/orders/:id', adminController_1.getAdminOrderById);
+router.get('/orders/:id/pdf', adminController_1.getAdminOrderPdf);
+router.delete('/orders/:id/pdfs', adminController_1.deleteCompletedOrderPdfs);
 // Payments
 router.get('/payments', adminController_1.getAdminPayments);
 // Complaints

@@ -1,0 +1,1 @@
+import{n as e,r as t}from"./createLucideIcon-BXLm2Wke.js";import n from"./AnalyticsPage-DBTasR0n.js";t();var r=e(),i=()=>(0,r.jsx)(n,{});export{i as default};

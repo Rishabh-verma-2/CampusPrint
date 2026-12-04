@@ -6,13 +6,13 @@ import {
   Eye,
   CheckCircle2,
   MessageSquare,
-  X,
   Send,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminApi } from '../../api/adminApi';
 import { Spinner } from '../../components/ui';
 import { AdminErrorState } from '../../components/admin/AdminErrorState';
+import { Modal } from '../../components/common/Modal';
 
 interface ComplaintItem {
   _id: string;
@@ -346,147 +346,147 @@ const ComplaintsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Resolution & Details Drawer */}
-      {selectedComplaint && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
-          <div
-            className="absolute inset-0 bg-slate-900/30 backdrop-blur-xs transition-opacity"
-            onClick={() => setSelectedComplaint(null)}
-          />
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-4 sm:pl-10">
-            <div className="w-screen max-w-md bg-white border-l border-slate-200 shadow-xl flex flex-col">
-              <div className="p-5 border-b border-slate-200 flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-sm font-bold text-slate-900">
-                      Ticket {formatTicket(selectedComplaint)}
-                    </span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${complaintStatusStyle(selectedComplaint.status)}`}>
-                      {selectedComplaint.status}
+      {/* Resolution & Details Modal */}
+      <Modal
+        isOpen={Boolean(selectedComplaint)}
+        onClose={() => setSelectedComplaint(null)}
+        size="lg"
+        title={selectedComplaint ? `Ticket ${formatTicket(selectedComplaint)}` : 'Complaint Ticket'}
+        subtitle="Complaint Management & Resolution"
+        headerExtra={
+          selectedComplaint ? (
+            <span
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${complaintStatusStyle(
+                selectedComplaint.status
+              )}`}
+            >
+              {selectedComplaint.status}
+            </span>
+          ) : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setSelectedComplaint(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveResolution}
+              disabled={updateMutation.isPending}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {updateMutation.isPending ? <Spinner size="sm" /> : <Send size={14} />}
+              <span>Save Ticket Resolution</span>
+            </button>
+          </>
+        }
+      >
+        {selectedComplaint && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  Student Details
+                </h4>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Name</span>
+                    <span className="font-semibold text-slate-900">
+                      {selectedComplaint.studentId?.name || 'Student'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">Complaint Management &amp; Resolution</p>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Enrollment</span>
+                    <span className="font-mono font-medium text-slate-900">
+                      {selectedComplaint.studentId?.enrollmentNumber || '—'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Contact</span>
+                    <span className="font-mono text-slate-900">
+                      {selectedComplaint.studentId?.phone || '—'}
+                    </span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedComplaint(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  <X size={16} />
-                </button>
               </div>
 
-              <div className="p-5 overflow-y-auto flex-1 space-y-5">
-                <div className="space-y-2.5">
-                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Student Details
-                  </h4>
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Name</span>
-                      <span className="font-semibold text-slate-900">
-                        {selectedComplaint.studentId?.name || 'Student'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Enrollment Number</span>
-                      <span className="font-mono font-medium text-slate-900">
-                        {selectedComplaint.studentId?.enrollmentNumber || '—'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Contact</span>
-                      <span className="font-mono text-slate-900">
-                        {selectedComplaint.studentId?.phone || '—'}
-                      </span>
-                    </div>
+              <div className="space-y-2">
+                <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  Dispute Information
+                </h4>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Print Store</span>
+                    <span className="font-medium text-slate-900">
+                      {selectedComplaint.vendorId?.shopName || 'Campus Store'}
+                    </span>
                   </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Dispute Information
-                  </h4>
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2 text-xs">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Print Store</span>
-                      <span className="font-medium text-slate-900">
-                        {selectedComplaint.vendorId?.shopName || 'Campus Store'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Linked Order</span>
-                      <span className="font-mono font-bold text-blue-700">
-                        {selectedComplaint.orderId?.publicToken || 'None linked'}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Category</span>
-                      <span className="font-medium text-slate-900">
-                        {selectedComplaint.category?.replace(/_/g, ' ')}
-                      </span>
-                    </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Linked Order</span>
+                    <span className="font-mono font-bold text-blue-700">
+                      {selectedComplaint.orderId?.publicToken || 'None linked'}
+                    </span>
                   </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Student Statement
-                  </h4>
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
-                    {selectedComplaint.description}
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Category</span>
+                    <span className="font-medium text-slate-900">
+                      {selectedComplaint.category?.replace(/_/g, ' ')}
+                    </span>
                   </div>
-                </div>
-
-                <div className="space-y-3 pt-2 border-t border-slate-200">
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                    Take Administrative Action
-                  </h4>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Change Ticket Status
-                    </label>
-                    <select
-                      value={modalStatus}
-                      onChange={(e) => setModalStatus(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 bg-white"
-                    >
-                      <option value="OPEN">Open (Requires Action)</option>
-                      <option value="IN_REVIEW">In Review (Under Investigation)</option>
-                      <option value="RESOLVED">Resolved (Issue Settled)</option>
-                      <option value="REJECTED">Rejected (Invalid Dispute)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                      Admin Notes &amp; Resolution Summary
-                    </label>
-                    <textarea
-                      rows={4}
-                      value={modalNotes}
-                      onChange={(e) => setModalNotes(e.target.value)}
-                      placeholder="Add investigation findings, vendor contact remarks, or student refund notes..."
-                      className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-slate-400"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleSaveResolution}
-                    disabled={updateMutation.isPending}
-                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
-                  >
-                    {updateMutation.isPending ? <Spinner /> : <Send size={14} />}
-                    <span>Save Ticket Resolution</span>
-                  </button>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+
+            <div className="space-y-2">
+              <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                Student Statement
+              </h4>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">
+                {selectedComplaint.description}
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-slate-200">
+              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Take Administrative Action
+              </h4>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Change Ticket Status
+                </label>
+                <select
+                  value={modalStatus}
+                  onChange={(e) => setModalStatus(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 bg-white"
+                >
+                  <option value="OPEN">Open (Requires Action)</option>
+                  <option value="IN_REVIEW">In Review (Under Investigation)</option>
+                  <option value="RESOLVED">Resolved (Issue Settled)</option>
+                  <option value="REJECTED">Rejected (Invalid Dispute)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Admin Notes &amp; Resolution Summary
+                </label>
+                <textarea
+                  rows={4}
+                  value={modalNotes}
+                  onChange={(e) => setModalNotes(e.target.value)}
+                  placeholder="Add investigation findings, vendor contact remarks, or student refund notes..."
+                  className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-slate-400"
+                />
+              </div>
+            </div>
+          </>
+        )}
+      </Modal>
     </div>
   );
 };
